@@ -3,3 +3,4 @@
 - Battle: bloody footprints of a soldier are now a pair of small prints a tile, like the prints in snow, not one big print.
 - Battle: Deep One blood - green for the warrior and the nomad, like their corpse, red for the berserker.
 - "Murderer" award: the reflection behind the glass is upside down again, as in the original, not a mirror image.
+- Mod "Piratez tanks: crush and ram" 1.1: the tank's special blow is called "Crush under tracks" and sounds like a metal clang, not a punch.
