@@ -1,2 +1,4 @@
 - "Planned deliveries" window: every row has up/down arrows now, to change the order of the deliveries of one order. The order decides who gets less when there are not enough products for everyone. Delivery itself is unchanged: the batch leaves when the whole order is done.
 - Encyclopedia: "Prize: Mini Shotgun" has a new picture closer to the original scene; "Cats are life" - the catgirl has a drawn face again, as in the original, not a photo.
+- Battle: bloody footprints of a soldier are now a pair of small prints a tile, like the prints in snow, not one big print.
+- Battle: Deep One blood - green for the warrior and the nomad, like their corpse, red for the berserker.

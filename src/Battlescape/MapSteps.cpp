@@ -162,9 +162,9 @@ const HdFrame &Map::hdStepFrame(int dx, int dy, int variant, int kind, int rgb, 
 	const bool right = body ? (((quarter & 1) + (quarter >> 1)) & 1) != 0 : variant != 0;
 	double sg = right ? 1.0 : -1.0, sc = drops ? 1.0 : (body ? 1.35 : 1.0) * (kind == HdFx::TRACK_BARE || kind == HdFx::TRACK_PAW ? 1.3 : 1.0),
 		off = drops ? 0.0 : sg * (body ? 0.1 : 0.12), lead = 0.0;
-	// a dent in snow of a one-tile walker (XP-000574, Vitali 14.11): two feet a tile, half the size, one ahead of the other; `variant` says which
-	// foot leads. The blood's prints and the 2x2 bodies keep one print a tile.
-	const bool pair = snow && moves && !body;
+	// a print of a one-tile walker, in snow (XP-000574, Vitali 14.11) and in blood (XP-000613, Vitali 30.11): two feet a tile, half the size,
+	// one ahead of the other; `variant` says which foot leads. The 2x2 bodies keep one print a tile, the drops of the wounded their own.
+	const bool pair = moves && !body;
 	const double sc1 = sc;
 	struct Oval { double ahead, across, a, b; };
 	Oval ovals[24];
