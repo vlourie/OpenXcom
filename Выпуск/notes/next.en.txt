@@ -2,3 +2,4 @@
 - Encyclopedia: "Prize: Mini Shotgun" has a new picture closer to the original scene; "Cats are life" - the catgirl has a drawn face again, as in the original, not a photo.
 - Battle: bloody footprints of a soldier are now a pair of small prints a tile, like the prints in snow, not one big print.
 - Battle: Deep One blood - green for the warrior and the nomad, like their corpse, red for the berserker.
+- "Murderer" award: the reflection behind the glass is upside down again, as in the original, not a mirror image.
