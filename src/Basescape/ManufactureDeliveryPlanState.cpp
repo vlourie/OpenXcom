@@ -135,11 +135,15 @@ ManufactureDeliveryPlanState::ManufactureDeliveryPlanState(Base *base) : _base(b
 	_txtWhat->setText(tr("STR_DELIVERY_PLAN_WHAT"));
 	_txtWhere->setText(tr("STR_DELIVERY_PLAN_WHERE"));
 
-	_lstPlan->setColumns(2, 162, 86);
+	// XP-000612: the arrows of the order of the shares stand in the middle column (136..160), clear of both texts
+	_lstPlan->setArrowColumn(138, ARROW_VERTICAL);
+	_lstPlan->setColumns(3, 136, 24, 88);
 	_lstPlan->setSelectable(true);
 	_lstPlan->setBackground(_window);
 	_lstPlan->setMargin(2);
 	_lstPlan->setWordWrap(true);
+	_lstPlan->onLeftArrowClick((ActionHandler)&ManufactureDeliveryPlanState::lstPlanUpClick);
+	_lstPlan->onRightArrowClick((ActionHandler)&ManufactureDeliveryPlanState::lstPlanDownClick);
 	_lstPlan->onMouseClick((ActionHandler)&ManufactureDeliveryPlanState::lstPlanClick);
 
 	fill();
@@ -175,7 +179,7 @@ void ManufactureDeliveryPlanState::fill()
 			{
 				continue;
 			}
-			_lstPlan->addRow(2, ManufactureDeliveryState::describe(_game->getLanguage(), items).c_str(), to->getName().c_str());
+			_lstPlan->addRow(3, ManufactureDeliveryState::describe(_game->getLanguage(), items).c_str(), "", to->getName().c_str());
 			_rows.push_back({ production, to });
 		}
 	}
@@ -196,8 +200,13 @@ void ManufactureDeliveryPlanState::btnOkClick(Action *)
 /**
  * Takes the delivery of the row out of the plan of its order (what is already on its way is not touched).
  */
-void ManufactureDeliveryPlanState::lstPlanClick(Action *)
+void ManufactureDeliveryPlanState::lstPlanClick(Action *action)
 {
+	const double mx = action->getAbsoluteXMouse();
+	if (mx >= _lstPlan->getArrowsLeftEdge() && mx < _lstPlan->getArrowsRightEdge())
+	{
+		return; // the arrows have their own handlers
+	}
 	const size_t row = _lstPlan->getSelectedRow();
 	if (row >= _rows.size())
 	{
@@ -205,6 +214,42 @@ void ManufactureDeliveryPlanState::lstPlanClick(Action *)
 	}
 	_rows[row].production->setDeliveryShare(_rows[row].to, 0);
 	fill();
+}
+
+/**
+ * Moves the share of the selected row one place up or down in the plan of its order (XP-000612). Only the order of the
+ * shares changes, which decides who gets less when the products are short (Production::trimDelivery); a row of another order is not a neighbour.
+ */
+void ManufactureDeliveryPlanState::moveRow(bool up)
+{
+	const size_t row = _lstPlan->getSelectedRow();
+	if (row >= _rows.size() || (up ? row == 0 : row + 1 >= _rows.size()))
+	{
+		return;
+	}
+	const size_t other = up ? row - 1 : row + 1;
+	if (_rows[row].production != _rows[other].production)
+	{
+		return;
+	}
+	_rows[row].production->swapDeliveryShares(_rows[row].to, _rows[other].to);
+	fill();
+}
+
+/**
+ * The arrow up: the share goes one place up.
+ */
+void ManufactureDeliveryPlanState::lstPlanUpClick(Action *)
+{
+	moveRow(true);
+}
+
+/**
+ * The arrow down: the share goes one place down.
+ */
+void ManufactureDeliveryPlanState::lstPlanDownClick(Action *)
+{
+	moveRow(false);
 }
 
 }

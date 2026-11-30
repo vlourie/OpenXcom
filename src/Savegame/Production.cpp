@@ -508,6 +508,24 @@ void Production::setDeliveryShare(const Base *to, int amount)
 }
 
 /**
+ * Swaps the places of the shares of two bases in the plan (nothing if either is not in it). The order of the plan is
+ * the order of the cuts of trimDelivery (from the end), so it decides who gets less; nothing else changes.
+ */
+void Production::swapDeliveryShares(const Base *a, const Base *b)
+{
+	DeliveryShare *sa = nullptr, *sb = nullptr;
+	for (auto &share : _delivery)
+	{
+		if (isBaseAt(a, share.lon, share.lat)) sa = &share;
+		if (isBaseAt(b, share.lon, share.lat)) sb = &share;
+	}
+	if (sa && sb && sa != sb)
+	{
+		std::swap(*sa, *sb);
+	}
+}
+
+/**
  * Cuts the plan down to the amount ordered (the order was made smaller): from the last base of the plan.
  * The shares by kinds (XP-000256) are cut kind by kind to what the order gives now.
  */

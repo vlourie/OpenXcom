@@ -90,6 +90,8 @@ public:
 	int getDeliveryShare(const Base *to) const;
 	/// Plans this many orders for the base (0 takes it out of the plan).
 	void setDeliveryShare(const Base *to, int amount);
+	/// Swaps the places of the shares of two bases in the plan (XP-000612: the order decides who gets less when short).
+	void swapDeliveryShares(const Base *a, const Base *b);
 	/// Cuts the plan down to the amount ordered.
 	void trimDelivery();
 	/// Takes out of the plan the bases that are gone.

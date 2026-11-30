@@ -1,0 +1,1 @@
+- "Planned deliveries" window: every row has up/down arrows now, to change the order of the deliveries of one order. The order decides who gets less when there are not enough products for everyone. Delivery itself is unchanged: the batch leaves when the whole order is done.

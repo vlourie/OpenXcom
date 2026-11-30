@@ -53,6 +53,8 @@ private:
 	std::vector<Row> _rows;
 	/// Fills the list from the plans of the orders.
 	void fill();
+	/// Moves the share of the selected row one place up or down in the plan of its order.
+	void moveRow(bool up);
 public:
 	/// Is there anything in the plans of the orders of the base to show (and to cancel)?
 	static bool hasPlan(const Base *base, const SavedGame *save);
@@ -63,6 +65,9 @@ public:
 	void btnOkClick(Action *action);
 	/// Handler for clicking the list: the delivery leaves the plan.
 	void lstPlanClick(Action *action);
+	/// Handlers for the arrows of the rows: the share goes up / down in the plan (XP-000612).
+	void lstPlanUpClick(Action *action);
+	void lstPlanDownClick(Action *action);
 };
 
 }
