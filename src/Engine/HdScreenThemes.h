@@ -24,6 +24,12 @@
 namespace OpenXcom
 {
 
+namespace YAML
+{
+class YamlNodeReader;
+class YamlNodeWriter;
+}
+
 /**
  * Themes by screen (XP-000484, docs/research/screen-themes-xp484-2026-11-04.md): every screen may have its own colour,
  * relief and letters of the windows' buttons and frames. The player's choices lie in hd_screen_themes.yml next to
@@ -81,6 +87,12 @@ public:
 	bool save() const;
 	/// The full path of the file, next to options.cfg.
 	static std::string path();
+
+	/// The "screens" map of the file, written into a node as it is, and read back from one (a preset of the HD menu, XP-000585).
+	/// readFrom takes the themes as they are in the node (no node: none) and false, changing nothing, if it is not a map; it
+	/// does not write the file: save() does.
+	void writeTo(YAML::YamlNodeWriter &screens) const;
+	bool readFrom(const YAML::YamlNodeReader &screens);
 
 	/// No theme anywhere: the engine does nothing per frame.
 	bool empty() const { return _own.empty(); }
@@ -142,6 +154,8 @@ public:
 
 private:
 	HdScreenThemes() = default;
+	/// The screens of a "screens" node, as load() reads them; allSkipped is set if the entry "all" was there.
+	static std::unordered_map<std::string, Values> parse(const YAML::YamlNodeReader &screens, bool &allSkipped);
 	/// Puts the values (nullptr: none) over what the options were before the edit, into the options.
 	void loadEdit(const Values *v);
 	std::unordered_map<std::string, Values> _own;       ///< what the file says

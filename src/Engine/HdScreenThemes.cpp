@@ -245,6 +245,54 @@ bool HdScreenThemes::known(const std::string &name)
 	return tree().find(name) != tree().end();
 }
 
+std::unordered_map<std::string, HdScreenThemes::Values> HdScreenThemes::parse(const YAML::YamlNodeReader &screens, bool &allSkipped)
+{
+	size_t n;
+	const Field *f = fields(n);
+	std::unordered_map<std::string, Values> read;
+	for (const auto &screen : screens.isValid() && screens.isMap() ? screens.children() : std::vector<YAML::YamlNodeReader>())
+	{
+		if (std::string(screen.key()) == ALL)
+		{
+			// "all" is the common options themselves: a theme there would put every state with no screen (the start,
+			// the loading) under it. It is not kept in the file.
+			allSkipped = true;
+			continue;
+		}
+		Values v;
+		for (size_t i = 0; i < n; ++i)
+		{
+			if (f[i].boolOption)
+			{
+				bool b;
+				if (screen.tryRead(f[i].key, b)) v.*f[i].value = b ? 1 : 0;
+			}
+			else
+			{
+				int x = 0;
+				if (screen.tryRead(f[i].key, x)) v.*f[i].value = std::min(std::max(x, f[i].lo), f[i].hi);
+			}
+		}
+		if (v.any())
+		{
+			read[std::string(screen.key())] = v;
+		}
+	}
+	return read;
+}
+
+bool HdScreenThemes::readFrom(const YAML::YamlNodeReader &screens)
+{
+	if (screens.isValid() && !screens.isMap())
+	{
+		return false;
+	}
+	bool allSkipped = false;
+	_own = parse(screens, allSkipped);
+	_cache.clear();
+	return true;
+}
+
 void HdScreenThemes::load()
 {
 	_own.clear();
@@ -257,39 +305,8 @@ void HdScreenThemes::load()
 	try
 	{
 		YAML::YamlRootNodeReader reader(file);
-		size_t n;
-		const Field *f = fields(n);
-		std::unordered_map<std::string, Values> read;
-		const YAML::YamlNodeReader screens = reader["screens"];
 		bool allSkipped = false;
-		for (const auto &screen : screens.isValid() && screens.isMap() ? screens.children() : std::vector<YAML::YamlNodeReader>())
-		{
-			if (std::string(screen.key()) == ALL)
-			{
-				// "all" is the common options themselves: a theme there would put every state with no screen (the start,
-				// the loading) under it. It is not kept in the file.
-				allSkipped = true;
-				continue;
-			}
-			Values v;
-			for (size_t i = 0; i < n; ++i)
-			{
-				if (f[i].boolOption)
-				{
-					bool b;
-					if (screen.tryRead(f[i].key, b)) v.*f[i].value = b ? 1 : 0;
-				}
-				else
-				{
-					int x;
-					if (screen.tryRead(f[i].key, x)) v.*f[i].value = std::min(std::max(x, f[i].lo), f[i].hi);
-				}
-			}
-			if (v.any())
-			{
-				read[std::string(screen.key())] = v;
-			}
-		}
+		std::unordered_map<std::string, Values> read = parse(reader["screens"], allSkipped);
 		_own.swap(read);
 		if (allSkipped)
 		{
@@ -307,6 +324,30 @@ void HdScreenThemes::load()
 	}
 }
 
+void HdScreenThemes::writeTo(YAML::YamlNodeWriter &screens) const
+{
+	screens.setAsMap();
+	size_t n;
+	const Field *f = fields(n);
+	// in a fixed order, so the file does not shuffle between two savings
+	std::vector<std::string> names;
+	for (const auto &s : _own) names.push_back(s.first);
+	std::sort(names.begin(), names.end());
+	for (const std::string &name : names)
+	{
+		auto node = screens[screens.saveString(name)];
+		node.setAsMap();
+		node.setFlowStyle();
+		const Values &v = _own.at(name);
+		for (size_t i = 0; i < n; ++i)
+		{
+			if (v.*f[i].value < 0) continue;
+			if (f[i].boolOption) node.write(f[i].key, v.*f[i].value != 0);
+			else node.write(f[i].key, v.*f[i].value);
+		}
+	}
+}
+
 bool HdScreenThemes::save() const
 {
 	const std::string file = path();
@@ -320,26 +361,7 @@ bool HdScreenThemes::save() const
 		YAML::YamlRootNodeWriter writer;
 		writer.setAsMap();
 		auto screens = writer["screens"];
-		screens.setAsMap();
-		size_t n;
-		const Field *f = fields(n);
-		// in a fixed order, so the file does not shuffle between two savings
-		std::vector<std::string> names;
-		for (const auto &s : _own) names.push_back(s.first);
-		std::sort(names.begin(), names.end());
-		for (const std::string &name : names)
-		{
-			auto node = screens[screens.saveString(name)];
-			node.setAsMap();
-			node.setFlowStyle();
-			const Values &v = _own.at(name);
-			for (size_t i = 0; i < n; ++i)
-			{
-				if (v.*f[i].value < 0) continue;
-				if (f[i].boolOption) node.write(f[i].key, v.*f[i].value != 0);
-				else node.write(f[i].key, v.*f[i].value);
-			}
-		}
+		writeTo(screens);
 		yaml = writer.emit().yaml;
 	}
 	catch (const std::exception &e)

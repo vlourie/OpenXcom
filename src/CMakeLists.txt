@@ -219,6 +219,7 @@ set ( engine_src
   Engine/HdTrackNotice.cpp
   Interface/MusicNoteButton.cpp
   Engine/HdScreenThemes.cpp
+  Engine/HdPresets.cpp
   Engine/InteractiveSurface.cpp
   Engine/Language.cpp
   Engine/LanguagePlurality.cpp
@@ -359,6 +360,7 @@ set ( menu_src
   Menu/OptionsButtonInkState.cpp
   Menu/OptionsScreenThemesState.cpp
   Menu/HdLabPasswordState.cpp
+  Menu/HdPresetState.cpp
   Menu/OptionsHdState.cpp
   Menu/OptionsGeoscapeState.cpp
   Menu/ModConfirmExtendedState.cpp

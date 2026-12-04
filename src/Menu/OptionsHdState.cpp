@@ -43,6 +43,7 @@
 #include "OptionsButtonFaceState.h"
 #include "OptionsButtonInkState.h"
 #include "OptionsScreenThemesState.h"
+#include "HdPresetState.h"
 
 namespace OpenXcom
 {
@@ -51,7 +52,8 @@ namespace OpenXcom
 /// BetterAI screen, ROW_BACK goes back from it.
 /// ROW_CUSTOM opens the window of the player's own colour of the battle panel; ROW_FACE the window of the windows' buttons'
 /// look, ROW_INK the window of their letters.
-static const int ROW_NONE = -1, ROW_ART = -2, ROW_LAB = -3, ROW_LAB_LOCK = -4, ROW_BETTERAI = -5, ROW_BACK = -6, ROW_CUSTOM = -7, ROW_FACE = -8, ROW_INK = -9, ROW_WINCUSTOM = -10, ROW_SCREENS = -11, ROW_GUIDE = -13;
+static const int ROW_NONE = -1, ROW_ART = -2, ROW_LAB = -3, ROW_LAB_LOCK = -4, ROW_BETTERAI = -5, ROW_BACK = -6, ROW_CUSTOM = -7, ROW_FACE = -8, ROW_INK = -9, ROW_WINCUSTOM = -10, ROW_SCREENS = -11, ROW_GUIDE = -13, ROW_PRESETS = -14;
+/// ROW_PRESETS opens the window of the player's saved sets of the interface's look (XP-000585).
 /// ROW_GUIDE opens the guide to this menu on the site in the player's browser.
 static const char *const HD_GUIDE_URL = "https://x-piratez.mywire.org:8443/hd-wiki/index.html";
 /// ROW_SCREENS opens the window of the themes by screen (XP-000484).
@@ -87,7 +89,7 @@ static const HdTabDef HD_LAYOUT[] = {
 		{ "STR_HD_G_11", { "oxceHdInvBackdrop", "oxceHdScrollSplit", "oxceHdAmmoHint", "oxceInventoryUseOnBody", "oxceHdInventoryKeys" } } } },
 	{ "STR_HD_T_INTERFACE", {
 		{ "STR_HD_G_12", { "@m_ui", "oxceHdUiSkin", "oxceHdUiFont", "oxceHdPictures", "oxceHdClassicDolls", "oxceHdPediaRange" } },
-		{ "STR_HD_G_13", { "@m_wintheme", "@wincustom", "@screens", "@face", "@ink", "oxceHdButtonTextSize" } },
+		{ "STR_HD_G_13", { "@m_wintheme", "@wincustom", "@screens", "@face", "@ink", "oxceHdButtonTextSize", "@presets" } },
 		{ "STR_HD_G_14", { "oxceHdUpdateNotice", "oxceHdChatNotice" } } } },
 	{ "STR_HD_T_WORLD", {
 		{ "STR_HD_G_15", { "oxceHdGlobeScale", "oxceHdCraftOutlines", "@m_radar", "oxceHdRadarCraft", "oxceHdCraftRoute", "oxceHdGlobeBox", "oxceHdFundsToggle" } },
@@ -109,7 +111,7 @@ static const std::string LAB_GROUP = "STR_HD_G_24";
 /// The rows of their own: the marker they have in _rows.
 static const struct { const char *key; int marker; } HD_SPECIAL[] = {
 	{ "@art", ROW_ART }, { "@ai", ROW_BETTERAI }, { "@custom", ROW_CUSTOM }, { "@wincustom", ROW_WINCUSTOM },
-	{ "@screens", ROW_SCREENS }, { "@face", ROW_FACE }, { "@ink", ROW_INK }, { "@guide", ROW_GUIDE } };
+	{ "@screens", ROW_SCREENS }, { "@face", ROW_FACE }, { "@ink", ROW_INK }, { "@guide", ROW_GUIDE }, { "@presets", ROW_PRESETS } };
 
 /// The merged rows: one row over several options, with a value list of its own. They only write the options' values (the
 /// variables and the keys of options.cfg are as ever); none of these options had more to do on a change than the list built again.
@@ -288,6 +290,7 @@ static const char *specialLabel(int marker)
 	case ROW_FACE: return "STR_HD_BUTTON_FACE";
 	case ROW_INK: return "STR_HD_BUTTON_INK";
 	case ROW_GUIDE: return "STR_HD_GUIDE";
+	case ROW_PRESETS: return "STR_HD_PRESETS";
 	}
 	return "";
 }
@@ -1115,6 +1118,12 @@ void OptionsHdState::changeSetting(size_t sel, Uint8 button)
 		CrossPlatform::openExplorer(HD_GUIDE_URL);
 		return;
 	}
+	if (row.group == ROW_PRESETS)
+	{
+		// the list is filled again when the window closes (init): a set that was loaded changes the rows
+		_game->pushState(new HdPresetState(_origin));
+		return;
+	}
 	if (row.group == ROW_FACE)
 	{
 		_game->pushState(new OptionsButtonFaceState(_origin));
@@ -1405,6 +1414,10 @@ std::string OptionsHdState::rowDescription(size_t sel) const
 		{
 			desc = tr("STR_HD_GUIDE_DESC");
 		}
+		else if (row.group == ROW_PRESETS)
+		{
+			desc = tr("STR_HD_PRESETS_DESC");
+		}
 		else if (row.group == ROW_FACE)
 		{
 			desc = tr("STR_HD_BUTTON_FACE_DESC");
@@ -1452,7 +1465,7 @@ void OptionsHdState::showDetail(size_t sel)
 	{
 		return;
 	}
-	if (row.group == ROW_LAB || row.group == ROW_LAB_LOCK || row.group == ROW_BETTERAI || row.group == ROW_BACK || row.group == ROW_CUSTOM || row.group == ROW_WINCUSTOM || row.group == ROW_SCREENS || row.group == ROW_FACE || row.group == ROW_INK || row.group == ROW_GUIDE)
+	if (row.group == ROW_LAB || row.group == ROW_LAB_LOCK || row.group == ROW_BETTERAI || row.group == ROW_BACK || row.group == ROW_CUSTOM || row.group == ROW_WINCUSTOM || row.group == ROW_SCREENS || row.group == ROW_FACE || row.group == ROW_INK || row.group == ROW_GUIDE || row.group == ROW_PRESETS)
 	{
 		changeSetting(sel, SDL_BUTTON_LEFT);
 		return;
