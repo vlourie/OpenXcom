@@ -188,6 +188,8 @@ void HdPresetState::edtNameEnter(Action *action)
 		return;
 	}
 	btnSaveClick(action);
+	// TextEdit drops its focus on Enter; keep the field typable (non-modal), else the next click on it turns it modal and eats a button click
+	_edtName->setFocus(true, false);
 }
 
 /**
