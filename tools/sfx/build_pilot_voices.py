@@ -108,14 +108,24 @@ def plan(only=None):
     return out
 
 
-def plan_types():
+def plan_types(live=False):
     """XP-000519, голоса по типам бойцов (gen_pilot_types.py): [(rel, wav, голос, задание)]; номера подряд с 1, реплики с
-    близостью ниже DROP_BELOW выпадают, пока в событии остаётся EVENT_KEEP. Нет выбранной реплики - стоп."""
+    близостью ниже DROP_BELOW выпадают, пока в событии остаётся EVENT_KEEP. Нет выбранной реплики - стоп.
+    live (XP-000500): типы и голоса - из записи установленного (pilot_types/report.tsv), женские - из gen_pilot_live.py."""
     import gen_pilot_types as T
     from concurrent.futures import ThreadPoolExecutor
     out, dropped = [], []
-    for r in T.rows_own():
-        st = T.load_state(r["voice"])
+    if live:
+        import gen_pilot_live as L
+        import voice_script
+        cards = {v["id"]: v for v in voice_script.parse()}
+        rows = [{"voice": f[0], "type": f[1], "reg": cards[f[0]]["reg"]}
+                for f in (ln.split("\t") for ln in (T.OUT / "report.tsv").read_text(encoding="utf-8-sig").splitlines()[1:])]
+    else:
+        rows = T.rows_own()
+    for r in rows:
+        src_dir = L.OUT if live and r["reg"] == "Ж" else T.OUT
+        st = L.load_state(r["voice"]) if src_dir != T.OUT else T.load_state(r["voice"])
         script = T.script_of(r["reg"])
         for kind in T.CARD:
             for lang in T.LANGS:
@@ -135,7 +145,7 @@ def plan_types():
                             its.remove(it)
                             dropped.append((r["voice"], lang, it["text"], it["chosen"]["close"]))
                     for i, it in enumerate(its, 1):
-                        out.append((f"PILOT/{kind}_{r['type']}/{ev}/{lang}_{i}.ogg", T.OUT / it["chosen"]["file"], r["voice"], it))
+                        out.append((f"PILOT/{kind}_{r['type']}/{ev}/{lang}_{i}.ogg", src_dir / it["chosen"]["file"], r["voice"], it))
     print(f"выпало реплик ниже {T.DROP_BELOW}: {len(dropped)}")
     for d in dropped:
         print(" ", *d)
@@ -155,8 +165,8 @@ def plan_types():
     return out
 
 
-def install_types(approval):
-    items = plan_types()
+def install_types(approval, live=False):
+    items = plan_types(live)
     size = sum((OUT.parent / rel).stat().st_size for rel, *_ in items)
     print(f"{len(items)} реплик, {size / 1e6:.1f} МБ -> {OUT}")
     if not approval:
@@ -179,6 +189,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--types", action="store_true",
                     help="XP-000519: голоса по типам бойцов из art/sfx/pilot_types; с --approval - сразу в мод hd")
+    ap.add_argument("--live", action="store_true",
+                    help="с --types: женские голоса - живые из art/sfx/pilot_types_live (XP-000500, gen_pilot_live.py)")
     ap.add_argument("--install", action="store_true", help="в мод hd через манифест build_hd_pack")
     ap.add_argument("--only", default="",
                     help="через запятую: air, ground, air_male, ground_male, dog - собрать (и поставить) только их; "
@@ -189,7 +201,7 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     os.chdir(ROOT)
     if a.types:
-        install_types(a.approval)
+        install_types(a.approval, a.live)
         return
     only = {x.strip() for x in a.only.split(",") if x.strip()}
     bad = only - set(KINDS.values()) - {DOG}
