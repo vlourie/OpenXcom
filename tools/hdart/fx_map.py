@@ -46,6 +46,34 @@ TRACER_BY_NAME = {
 }
 
 
+# Кусающиеся существа: у их оружия нет ни силы в рулсете (AUX_DOGG_WEAPON и др. - сила от юнита, строки swing не было,
+# движок брал кулак), ни слова из MELEE_RULES до "claw" (Hyena Bite, Rat Bite - "claw" по имени юнита). Все они -
+# клип "bite" (тикет XP-000624, вариант A, выбор Vitali 04.12). Типы - из рулсета Пираток, имя в игре в комментарии;
+# когти и клешни (Tasoth Claws, Crab Pincers, X-Vampiress, Demon Claws) - не укусы, их не трогаем.
+BITE_ITEMS = (
+    "AUX_DOGG_WEAPON",            # Bite
+    "AUX_CYBODOGG_WEAPON",        # Cyborg Bite
+    "AUX_BLOOD_DOG_WEAPON",       # Blood Bite
+    "AUX_DOOM_DEMON_WEAPON",      # Demon Bite
+    "AUX_LAMIA_BITE",             # Lamia Bite
+    "SHARK_BITE",                 # Shark Bite
+    "AUX_BOOMOSAURUS_JAWS",       # Boomosaurus Bite
+    "AUX_MAGGOT_WEAPON",          # Hell Maggot Bite
+    "AUX_GIANTSPIDER_WEAPON",     # Spider Bite
+    "AUX_VAMPIRE_WEAPON",         # Vampire Bite
+    "AUX_VAMPIRE_WEAPON_SLOW",    # Vampire Bite
+    "AUX_SILACOID_WEAPON_MELEE",  # Acid Maw
+    "AUX_HYENA_WEAPON",           # Hyena Bite
+    "AUX_CHUPACABRA_WEAPON",      # Chupacabra Bite
+    "AUX_RATT_WEAPON",            # Rat Bite
+    "AUX_GIANT_BEETLE_WEAPON",    # Giant Beetle Bite
+    "AUX_REAPER_WEAPON",          # Reaper Bite
+    "STR_MUTANT_REAPER",          # Mutated Reaper (приручённый: удар жнеца)
+    "STR_TAMED_REAPER",           # Tamed Reaper
+    "STR_WEREDOGE",               # Tamed Werewolf
+)
+
+
 def rows_of(items):
     flash, hit, swing, tracer = {}, {}, {}, {}
     guns = {t: it for t, it in items.items() if it.get("battleType") == 1 and wc.is_ranged(it)}
@@ -85,6 +113,9 @@ def rows_of(items):
             continue
         if (bt == 3 and it.get("power")) or "meleeType" in it or it.get("meleePower"):
             swing[t] = wc.melee_kind(t, bt)
+    for t in BITE_ITEMS:
+        if t in items:
+            swing[t] = "bite"
     # стиль рисуется на ряд кадров снаряда, а ряд бывает общий (NOVA_PLASMA_GUN летит снарядом гаусса):
     # у всех хозяев ряда один стиль - тот, что у большинства, иначе исход решал бы порядок предметов
     by_row = {}
