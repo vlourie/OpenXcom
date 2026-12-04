@@ -97,7 +97,7 @@ static const HdTabDef HD_LAYOUT[] = {
 			"oxceSoldierListRaceBadge", "oxceHdTrainingBlocks" } },
 		{ "STR_HD_G_19", { "oxceTradeConfirm", "oxceTradeStay", "oxceTransferExchange", "oxceHdTransferConfirm", "oxceHdTransferCost",
 			"oxceHdTransferSides" } },
-		{ "STR_HD_G_20", { "oxceHdManufactureTop", "oxceManufactureDelivery", "oxceHdResearchEta" } } } },
+		{ "STR_HD_G_20", { "oxceHdManufactureTop", "oxceHdKeepWorkingMost", "oxceManufactureDelivery", "oxceHdResearchEta" } } } },
 	{ "STR_HD_T_GAME", {
 		{ "STR_HD_G_21", { "@ai" } },
 		{ "STR_HD_G_22", { "oxceNoBattleSaves", "oxceKnowledgeArmor", "oxceCatchThrown" } },

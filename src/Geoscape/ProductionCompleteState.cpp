@@ -284,8 +284,32 @@ ProductionCompleteState::~ProductionCompleteState()
 }
 
 /**
- * Names the work Keep Working gives the free engineers to: the top of the base's list, as
- * btnKeepWorkingClick() takes it.
+ * The work Keep Working gives the free engineers to (XP-000623): the top of the base's list; with the HD option
+ * "Keep working: the biggest job" - the job with the most engineers assigned now (the upper one of equals,
+ * the top one when all have none). Used by both the label and the button, so they always name the same job.
+ */
+static Production* keepWorkingTarget(const std::vector<Production*>& productions)
+{
+	if (productions.empty())
+	{
+		return nullptr;
+	}
+	Production* best = productions[0];
+	if (Options::oxceHdKeepWorkingMost)
+	{
+		for (Production* p : productions)
+		{
+			if (p->getAssignedEngineers() > best->getAssignedEngineers())
+			{
+				best = p;
+			}
+		}
+	}
+	return best;
+}
+
+/**
+ * Names the work Keep Working gives the free engineers to: as btnKeepWorkingClick() takes it.
  */
 void ProductionCompleteState::init()
 {
@@ -294,7 +318,7 @@ void ProductionCompleteState::init()
 	const bool show = _btnKeepWorking->getVisible() && !productions.empty();
 	if (show)
 	{
-		_txtNext->setText(tr("STR_KEEP_WORKING_NEXT").arg(tr(productions[0]->getRules()->getName())));
+		_txtNext->setText(tr("STR_KEEP_WORKING_NEXT").arg(tr(keepWorkingTarget(productions)->getRules()->getName())));
 	}
 	_txtNext->setVisible(show);
 	if (_btnLoot)
@@ -581,7 +605,8 @@ void ProductionCompleteState::btnSummaryClick(Action *)
 }
 
 /**
- * Assigns all free engineers at this base to the top production item, then closes.
+ * Assigns all free engineers at this base to the top production item (or the one with the most
+ * engineers, see keepWorkingTarget), then closes.
  * @param action Pointer to an action.
  */
 void ProductionCompleteState::btnKeepWorkingClick(Action *)
@@ -589,7 +614,7 @@ void ProductionCompleteState::btnKeepWorkingClick(Action *)
 	const auto& productions = _base->getProductions();
 	if (!productions.empty())
 	{
-		Production* top = productions[0];
+		Production* top = keepWorkingTarget(productions);
 		int freeEngineers = _base->getAvailableEngineers();
 		int freeWorkshop = _base->getAvailableWorkshops() - _base->getUsedWorkshops();
 		// If top production is queued (0 engineers), its requiredSpace isn't counted

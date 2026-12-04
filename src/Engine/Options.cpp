@@ -495,6 +495,7 @@ void createAdvancedOptionsOXCE()
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceHdGlobeBox", &oxceHdGlobeBox, false, "STR_HD_GLOBE_BOX", "STR_HD_GEOSCAPE")); // OXCE-HD
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceHdFundsToggle", &oxceHdFundsToggle, true, "STR_HD_FUNDS_TOGGLE", "STR_HD_GEOSCAPE")); // OXCE-HD
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceHdManufactureTop", &oxceHdManufactureTop, false, "STR_HD_MANUFACTURE_TOP", "STR_HD_BASE")); // OXCE-HD
+	_info.push_back(OptionInfo(OPTION_OXCE, "oxceHdKeepWorkingMost", &oxceHdKeepWorkingMost, false, "STR_HD_KEEP_WORKING_MOST", "STR_HD_BASE")); // OXCE-HD
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceHdResearchEta", &oxceHdResearchEta, false, "STR_HD_RESEARCH_ETA", "STR_HD_BASE")); // OXCE-HD
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceHdScrollSplit",&oxceHdScrollSplit, false, "STR_HD_SCROLL_SPLIT", "STR_HD_BATTLE_UI")); // OXCE-HD
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceDogfightHitChance", &oxceDogfightHitChance, true, "STR_DOGFIGHT_HIT_CHANCE", "STR_HD_GEOSCAPE")); // OXCE-HD

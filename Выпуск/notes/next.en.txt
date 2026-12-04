@@ -1,0 +1,1 @@
+- New HD option "Keep working: the biggest job" (off by default; HD menu, tab "Globe, base", group "Production and research"): in the "Production complete" window the Keep working button and the Next job line take the job with the most runts now, not the top of the list; equal or all empty - the top one, as before. Off = as it was.
