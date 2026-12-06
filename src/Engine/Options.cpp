@@ -581,6 +581,7 @@ void createAdvancedOptionsOXCE()
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceHdClassicShots", &oxceHdClassicShots, false, "STR_HD_CLASSIC_SHOTS", "STR_HD_BATTLE"));
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceHdShotCut", &oxceHdShotCut, false, "STR_HD_SHOT_CUT", "STR_HD_BATTLE"));
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceHdBlastArea", &oxceHdBlastArea, true, "STR_HD_BLAST_AREA", "STR_HD_BATTLE_UI"));
+	_info.push_back(OptionInfo(OPTION_OXCE, "oxceHdCursorWhole", &oxceHdCursorWhole, true, "STR_HD_CURSOR_WHOLE", "STR_HD_BATTLE_UI")); // OXCE-HD
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceHdHoverBob", &oxceHdHoverBob, true, "STR_HD_HOVER_BOB", "STR_HD_GRAPHICS"));
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceHdWalkerTurn", &oxceHdWalkerTurn, false, "STR_HD_WALKER_TURN", "STR_HD_GRAPHICS"));
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceHdFx", &oxceHdFx, true, "STR_HD_FX", "STR_HD_GRAPHICS"));

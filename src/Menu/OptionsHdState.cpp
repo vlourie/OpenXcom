@@ -84,7 +84,7 @@ static const HdTabDef HD_LAYOUT[] = {
 		{ "STR_HD_G_25", { "oxceHdCtrlZoom", "oxceHdGroundVariants", "oxceHdHoverBob" } } } },
 	{ "STR_HD_T_AIM", {
 		{ "STR_HD_G_09", { "oxceHdReticle", "oxceHdReticleArtillery", "oxceHdReticleExplosive", "oxceHdReticleDamageColor", "oxceHdAimArc",
-			"oxceHdBlastArea", "oxceHdAimSkillBonus", "oxceHdAltInfo", "oxceHdPathDigits", "@m_nums", "oxceHdPathStretch" } },
+			"oxceHdBlastArea", "oxceHdCursorWhole", "oxceHdAimSkillBonus", "oxceHdAltInfo", "oxceHdPathDigits", "@m_nums", "oxceHdPathStretch" } },
 		{ "STR_HD_G_10", { "@m_panel", "@custom", "oxceHdPanelHide" } },
 		{ "STR_HD_G_11", { "oxceHdInvBackdrop", "oxceHdScrollSplit", "oxceHdAmmoHint", "oxceInventoryUseOnBody", "oxceHdInventoryKeys" } } } },
 	{ "STR_HD_T_INTERFACE", {

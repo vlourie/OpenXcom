@@ -1883,6 +1883,11 @@ void Map::drawTerrain(HdCanvas *surface)
 	const int rot = _camera->getRotation();
 	const bool turned = rot != 0;
 	const bool hdFrames = surface->getHdMode() != HD_MODE_NEAREST;
+	// XP-000629: the cursor over a cell not seen yet is put off till all the cells are drawn - the black shapes of the
+	// unseen cells would cut it and tell a wall from a void; HD modes only, mode 0 draws it in its place as it was
+	const bool cursorWhole = hdFrames && Options::oxceHdCursorWhole;
+	struct LateCursor { Tile *tile; Position screen; };
+	std::vector<LateCursor> lateCursor;
 	if (turned && !_turn)
 	{
 		_turn = new HdTurn();
@@ -2341,11 +2346,15 @@ void Map::drawTerrain(HdCanvas *surface)
 					}
 
 					auto* unit = tile->getUnit();
+					const bool cursorLate = cursorWhole && !tile->isDiscovered(O_FLOOR);
 
 					// Draw cursor back
 					if (_cursorType != CT_NONE && _selectorX > itX - _cursorSize && _selectorY > itY - _cursorSize && _selectorX < itX+1 && _selectorY < itY+1 && !_save->getBattleState()->getMouseOverIcons())
 					{
-						drawCursorBack(surface, unit, screenPosition, itZ, explosiveReticle);
+						if (cursorLate)
+							lateCursor.push_back({ tile, screenPosition });
+						else
+							drawCursorBack(surface, unit, screenPosition, itZ, explosiveReticle);
 					}
 
 					if (isUnitMovingNearby)
@@ -2547,7 +2556,7 @@ void Map::drawTerrain(HdCanvas *surface)
 							drawGroupPieces(_save->getTileIndex(mapPosition), false, tileShade, obstacleShade);
 					}
 					// Draw cursor front
-					if (_cursorType != CT_NONE && _selectorX > itX - _cursorSize && _selectorY > itY - _cursorSize && _selectorX < itX+1 && _selectorY < itY+1 && !_save->getBattleState()->getMouseOverIcons())
+					if (!cursorLate && _cursorType != CT_NONE && _selectorX > itX - _cursorSize && _selectorY > itY - _cursorSize && _selectorX < itX+1 && _selectorY < itY+1 && !_save->getBattleState()->getMouseOverIcons())
 					{
 						drawCursorFront(surface, tile, unit, screenPosition, itX, itY, itZ, explosiveReticle);
 					}
@@ -2585,6 +2594,18 @@ void Map::drawTerrain(HdCanvas *surface)
 					}
 				}
 			}
+		}
+	}
+	// XP-000629: the cursor over the unseen cells, whole, both halves, in the dark (no light: as an unseen cell has)
+	if (!lateCursor.empty())
+	{
+		if (_hdLightOn)
+			_canvas->setLight(nullptr);
+		for (const auto& late : lateCursor)
+		{
+			const Position& p = late.tile->getPosition();
+			drawCursorBack(surface, late.tile->getUnit(), late.screen, p.z, explosiveReticle);
+			drawCursorFront(surface, late.tile, late.tile->getUnit(), late.screen, p.x, p.y, p.z, explosiveReticle);
 		}
 	}
 	if (hdSea && _hdSeaZ == endZ)

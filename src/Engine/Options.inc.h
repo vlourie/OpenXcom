@@ -268,6 +268,9 @@ OPT bool oxceHdPlainSmoke;
 OPT bool oxceHdClassicShots;
 // HD render, battlescape: the area the aimed explosive shot or throw would blast, filled on the floor in its damage type's colour, denser where the power is stronger
 OPT bool oxceHdBlastArea;
+// HD render, battlescape (XP-000629): the cursor over a cell not seen yet is drawn whole over the map, after all the cells, so the
+// black shapes of the unseen cells do not cut it and do not tell a wall from a void; HD modes only (mode 0 as it was); picture only
+OPT bool oxceHdCursorWhole;
 // HD base screen: facility pictures play their phases (hd/BASEBITS.PCK/<i>.vN.png); off = the first phase only
 OPT bool oxceHdBaseAnim;
 // HD base and craft screens: the lights of the crafts (hd/BASEBITS.PCK/<i>.lights.txt) and the phases of their pictures
