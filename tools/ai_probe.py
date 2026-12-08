@@ -263,30 +263,54 @@ def bench_desktop():
     return _desk
 
 
+_cp = None
+_cp_lock = threading.Lock()
+
+
+def _create_process():
+    """Структуры SI, PI и CreateProcessW со своими argtypes - один раз на процесс питона (R-972). Раньше класс SI
+    объявлялся в Hidden.__init__ на каждый запуск и argtypes ставились на общую kernel32.CreateProcessW: при 18 потоках
+    другой поток успевал поставить argtypes со своим SI между установкой и вызовом - ctypes.ArgumentError
+    'expected LP_SI instance instead of pointer to SI', и весь прогон diag_run падал. Функция берётся из своего
+    WinDLL: её argtypes не общие с windll.kernel32 и никем больше не меняются."""
+    global _cp
+    with _cp_lock:
+        if _cp is None:
+            import ctypes
+            from ctypes import wintypes
+
+            class SI(ctypes.Structure):
+                _fields_ = [("cb", wintypes.DWORD), ("lpReserved", wintypes.LPWSTR), ("lpDesktop", wintypes.LPWSTR),
+                            ("lpTitle", wintypes.LPWSTR), ("dwX", wintypes.DWORD), ("dwY", wintypes.DWORD),
+                            ("dwXSize", wintypes.DWORD), ("dwYSize", wintypes.DWORD), ("dwXCountChars", wintypes.DWORD),
+                            ("dwYCountChars", wintypes.DWORD), ("dwFillAttribute", wintypes.DWORD),
+                            ("dwFlags", wintypes.DWORD), ("wShowWindow", wintypes.WORD), ("cbReserved2", wintypes.WORD),
+                            ("lpReserved2", ctypes.c_void_p), ("hStdInput", wintypes.HANDLE),
+                            ("hStdOutput", wintypes.HANDLE), ("hStdError", wintypes.HANDLE)]
+
+            class PI(ctypes.Structure):
+                _fields_ = [("hProcess", wintypes.HANDLE), ("hThread", wintypes.HANDLE),
+                            ("dwProcessId", wintypes.DWORD), ("dwThreadId", wintypes.DWORD)]
+
+            create = ctypes.WinDLL("kernel32").CreateProcessW
+            create.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, ctypes.c_void_p, ctypes.c_void_p,
+                               wintypes.BOOL, wintypes.DWORD, ctypes.c_void_p, wintypes.LPCWSTR,
+                               ctypes.POINTER(SI), ctypes.POINTER(PI)]
+            _cp = (SI, PI, create)
+    return _cp
+
+
 class Hidden:
     """Процесс игры на скрытом рабочем столе (CreateProcessW с lpDesktop), приоритет ниже обычного.
     Повторяет то, что прогону нужно от Popen: pid, poll(), wait()."""
 
     def __init__(self, args, cwd, env):
         import ctypes
-        from ctypes import wintypes
         k32 = ctypes.windll.kernel32
         bench_desktop()
         # системные окна об ошибке (сбой, нет диска) не показывать вовсе; режим наследует игра
         k32.SetErrorMode(0x0001 | 0x0002 | 0x8000)
-
-        class SI(ctypes.Structure):
-            _fields_ = [("cb", wintypes.DWORD), ("lpReserved", wintypes.LPWSTR), ("lpDesktop", wintypes.LPWSTR),
-                        ("lpTitle", wintypes.LPWSTR), ("dwX", wintypes.DWORD), ("dwY", wintypes.DWORD),
-                        ("dwXSize", wintypes.DWORD), ("dwYSize", wintypes.DWORD), ("dwXCountChars", wintypes.DWORD),
-                        ("dwYCountChars", wintypes.DWORD), ("dwFillAttribute", wintypes.DWORD),
-                        ("dwFlags", wintypes.DWORD), ("wShowWindow", wintypes.WORD), ("cbReserved2", wintypes.WORD),
-                        ("lpReserved2", ctypes.c_void_p), ("hStdInput", wintypes.HANDLE),
-                        ("hStdOutput", wintypes.HANDLE), ("hStdError", wintypes.HANDLE)]
-
-        class PI(ctypes.Structure):
-            _fields_ = [("hProcess", wintypes.HANDLE), ("hThread", wintypes.HANDLE),
-                        ("dwProcessId", wintypes.DWORD), ("dwThreadId", wintypes.DWORD)]
+        SI, PI, create = _create_process()
 
         si = SI()
         si.cb = ctypes.sizeof(SI)
@@ -296,12 +320,8 @@ class Hidden:
         pi = PI()
         block = ctypes.create_unicode_buffer("".join(f"{k}={v}\0" for k, v in env.items()) + "\0")
         cmd = ctypes.create_unicode_buffer(subprocess.list2cmdline(args))
-        k32.CreateProcessW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, ctypes.c_void_p, ctypes.c_void_p,
-                                       wintypes.BOOL, wintypes.DWORD, ctypes.c_void_p, wintypes.LPCWSTR,
-                                       ctypes.POINTER(SI), ctypes.POINTER(PI)]
         # BELOW_NORMAL_PRIORITY_CLASS | CREATE_UNICODE_ENVIRONMENT
-        if not k32.CreateProcessW(None, cmd, None, None, False, 0x4000 | 0x0400, block, cwd,
-                                  ctypes.byref(si), ctypes.byref(pi)):
+        if not create(None, cmd, None, None, False, 0x4000 | 0x0400, block, cwd, ctypes.byref(si), ctypes.byref(pi)):
             raise OSError(f"CreateProcessW: ошибка {ctypes.GetLastError()}")
         k32.CloseHandle(pi.hThread)
         self._k32, self._h, self.pid, self.returncode = k32, pi.hProcess, pi.dwProcessId, None
