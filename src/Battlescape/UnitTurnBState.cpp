@@ -18,10 +18,13 @@
  */
 
 #include "UnitTurnBState.h"
+#include "AiProbe.h"
 #include "TileEngine.h"
 #include "Map.h"
 #include "../Savegame/BattleUnit.h"
 #include "../Savegame/SavedBattleGame.h"
+#include "../Savegame/Tile.h"
+#include "BattlescapeGame.h"
 #include "../Mod/Mod.h"
 #include "../Engine/Sound.h"
 #include "../Engine/Options.h"
@@ -29,6 +32,34 @@
 
 namespace OpenXcom
 {
+
+/**
+ * Would kneeling take away the line of fire the shot has standing?
+ * A query only: no RNG, no state. True only for a direct shot at a unit that is hittable now and is not from the lower
+ * muzzle (the origin lowered by the difference between the standing and the kneeling height).
+ */
+static bool kneelLosesLof(BattlescapeGame *parent, BattleAction &action, BattleUnit *unit)
+{
+	if (action.type != BA_AUTOSHOT && action.type != BA_SNAPSHOT && action.type != BA_AIMEDSHOT)
+	{
+		return false;
+	}
+	Tile *targetTile = parent->getSave()->getTile(action.target);
+	const int drop = unit->getStandHeight() - unit->getKneelHeight();
+	if (!targetTile || !targetTile->getUnit() || drop <= 0)
+	{
+		return false;
+	}
+	TileEngine *te = parent->getTileEngine();
+	Position origin = te->getOriginVoxel(action, nullptr);
+	Position scan;
+	if (!te->canTargetUnit(&origin, targetTile, &scan, unit, false))
+	{
+		return false; // no line standing either: kneeling is not what loses it
+	}
+	Position low = origin - Position(0, 0, drop);
+	return !te->canTargetUnit(&low, targetTile, &scan, unit, false);
+}
 
 /**
  * Sets up an UnitTurnBState.
@@ -89,6 +120,24 @@ void UnitTurnBState::init()
 				_action.result = "STR_NOT_ENOUGH_TIME_UNITS";
 			}
 		}
+		// R2: the kneel asked with an enemy's shot was done only at the end of a turn, so the same order knelt or not by where the
+		// unit happened to look. Facing the target already, it kneels here - the same cost, view update and reaction check - if
+		// the shot stays affordable after it
+		if (_action.kneel && _action.type != BA_NONE && AiProbe::r2Foe(_unit)
+			&& !_unit->isFloating() && !_unit->isKneeled())
+		{
+			BattleAction kneel;
+			kneel.type = BA_KNEEL;
+			kneel.actor = _unit;
+			kneel.Time = _unit->getKneelChangeCost();
+			const int shotTu = _action.weapon ? BattleActionCost(_action.type, _unit, _action.weapon).Time : 0;
+			if (_unit->getTimeUnits() >= kneel.Time + shotTu && !kneelLosesLof(_parent, _action, _unit) && kneel.spendTU())
+			{
+				_unit->kneel(true);
+				_parent->getTileEngine()->calculateFOV(_unit->getPosition(), 1, false);
+				_parent->getTileEngine()->checkReactionFire(_unit, kneel);
+			}
+		}
 		_parent->popState();
 	}
 }
@@ -121,7 +170,17 @@ void UnitTurnBState::think()
 		{
 			_parent->popState();
 
-			if (_action.kneel && !_unit->isFloating() && !_unit->isKneeled())
+			// R2: the enemy's kneel is not allowed to take the TU the shot it prepares needs
+			bool kneelFits = true;
+			if (_action.kneel && _action.weapon && _action.type != BA_NONE && AiProbe::r2Foe(_unit))
+			{
+				kneelFits = _unit->getTimeUnits() >= _unit->getKneelChangeCost() + BattleActionCost(_action.type, _unit, _action.weapon).Time;
+				if (kneelFits && !_unit->isFloating() && !_unit->isKneeled() && kneelLosesLof(_parent, _action, _unit))
+				{
+					kneelFits = false;
+				}
+			}
+			if (_action.kneel && !_unit->isFloating() && !_unit->isKneeled() && kneelFits)
 			{
 				BattleAction kneel;
 				kneel.type = BA_KNEEL;

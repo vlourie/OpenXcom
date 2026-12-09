@@ -18,6 +18,7 @@
  */
 
 #include "UnitPanicBState.h"
+#include "AiProbe.h"
 #include "UnitTurnBState.h"
 #include "ProjectileFlyBState.h"
 #include "TileEngine.h"
@@ -70,15 +71,17 @@ void UnitPanicBState::think()
 			ba.weapon = _unit->getMainHandWeapon();
 			{
 				// make autoshots if possible.
+				// R2 (K6): a mode whose own ammo slot is empty is not taken - the shot would not leave and the next mode is never tried
+				const bool r2 = AiProbe::r2Foe(_unit);
 				ba.type = BA_AUTOSHOT;
 				ba.updateTU();
-				bool canShoot = ba.haveTU() && _parent->getSave()->canUseWeapon(ba.weapon, ba.actor, _berserking, ba.type);
+				bool canShoot = ba.haveTU() && _parent->getSave()->canUseWeapon(ba.weapon, ba.actor, _berserking, ba.type) && (!r2 || ba.weapon->haveAmmoForActionNow(ba.type));
 
 				if (!canShoot)
 				{
 					ba.type = BA_SNAPSHOT;
 					ba.updateTU();
-					canShoot = ba.haveTU() && _parent->getSave()->canUseWeapon(ba.weapon, ba.actor, _berserking, ba.type);
+					canShoot = ba.haveTU() && _parent->getSave()->canUseWeapon(ba.weapon, ba.actor, _berserking, ba.type) && (!r2 || ba.weapon->haveAmmoForActionNow(ba.type));
 				}
 
 				if (!canShoot && Mod::EXTENDED_BERSERK_WITH_AIMED > 0)
@@ -91,14 +94,39 @@ void UnitPanicBState::think()
 					{
 						ba.type = BA_AIMEDSHOT;
 						ba.updateTU();
-						canShoot = ba.haveTU() && _parent->getSave()->canUseWeapon(ba.weapon, ba.actor, _berserking, ba.type);
+						canShoot = ba.haveTU() && _parent->getSave()->canUseWeapon(ba.weapon, ba.actor, _berserking, ba.type) && (!r2 || ba.weapon->haveAmmoForActionNow(ba.type));
 					}
 				}
 
 				if (canShoot)
 				{
 					// if we see enemies, shoot at the closest living one.
-					if (!_unit->getVisibleUnits()->empty())
+					// H5 (L2M4), R2: the enemy's berserker - the nearest unit it sees and has a line of fire to; none - as before
+					bool lined = false;
+					if (r2 && !_unit->getVisibleUnits()->empty())
+					{
+						TileEngine *te = _parent->getTileEngine();
+						Position origin = te->getSightOriginVoxel(_unit);
+						int best = 255;
+						for (auto *bu : *_unit->getVisibleUnits())
+						{
+							Tile *tile = _parent->getSave()->getTile(bu->getPosition());
+							const int newDist = Position::distance2d(_unit->getPosition(), bu->getPosition());
+							Position scan;
+							if (!bu->isOut() && bu->getFaction() != FACTION_HOSTILE && tile && newDist < best
+								&& te->canTargetUnit(&origin, tile, &scan, _unit, false))
+							{
+								ba.target = bu->getPosition();
+								best = newDist;
+								lined = true;
+							}
+						}
+					}
+					if (lined)
+					{
+						// H5 (R2): the target is set above
+					}
+					else if (!_unit->getVisibleUnits()->empty())
 					{
 						int dist = 255;
 						for (auto* bu : *_unit->getVisibleUnits())

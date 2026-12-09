@@ -936,9 +936,10 @@ void BattleUnit::save(YAML::YamlNodeWriter writer, const ScriptGlobal *shared) c
 		writer.write("bannedInNextStage", _bannedInNextStage);
 	if (!_meleeAttackedBy.empty())
 		writer.write("meleeAttackedBy", _meleeAttackedBy);
-	if (AiProbe::fairKnowledge() && (_aiSeen[0][0] >= 0 || _aiSeen[1][0] >= 0 || _aiSeen[2][0] >= 0))
+	if (_aiSeen[0][0] >= 0 || _aiSeen[1][0] >= 0 || _aiSeen[2][0] >= 0)
 	{
-		// AI2-H FAIR KNOWLEDGE: x y z dir per side, x -1 - never seen; written only with the flag on
+		// AI2-H FAIR KNOWLEDGE: x y z dir per side, x -1 - never seen; written when a side remembers the unit (R2: the
+		// hostile side under the BetterAI row, any side under the bench flag)
 		std::vector<int> seen;
 		for (const auto &s : _aiSeen)
 		{
@@ -5196,7 +5197,7 @@ int BattleUnit::getTurnsLeftSpottedForSnipersByFaction(UnitFaction faction) cons
  */
 bool BattleUnit::updateHonestKnownPosition(UnitFaction side, const SavedBattleGame *save, AiReveal why, const BattleUnit *observer, int a, int b)
 {
-	if (!AiProbe::fairKnowledge() || side < 0 || side >= FACTION_MAX)
+	if (side < 0 || side >= FACTION_MAX || !AiProbe::fairFor(side))
 	{
 		return false;
 	}
@@ -5717,6 +5718,22 @@ void BattleUnit::calculateEnviDamage(Mod *mod, SavedBattleGame *save)
 int BattleUnit::getTurnCost() const
 {
 	return _armor->getTurnCost();
+}
+
+/**
+ * Gets the cost of turning the unit (not a turret) to face a position: the steps of the shorter way round
+ * (as BattleUnit::turn takes them) times the cost of a step. Pure getters, no RNG.
+ * @param target Position to face.
+ * @return Time units.
+ */
+int BattleUnit::getTurnCostTo(Position target) const
+{
+	int turnCost = std::abs(_direction - directionTo(target));
+	if (turnCost > 4)
+	{
+		turnCost = 8 - turnCost;
+	}
+	return turnCost * getTurnCost();
 }
 
 /**

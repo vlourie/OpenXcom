@@ -277,7 +277,7 @@ public:
 	/// Checks a unit's % exposure on a tile.
 	int checkVoxelExposure(Position *originVoxel, Tile *tile, BattleUnit *excludeUnit, BattleUnit *excludeAllBut);
 	/// Checks validity for targetting a unit.
-	bool canTargetUnit(Position *originVoxel, Tile *tile, Position *scanVoxel, BattleUnit *excludeUnit, bool rememberObstacles, BattleUnit *potentialUnit = 0);
+	bool canTargetUnit(Position *originVoxel, Tile *tile, Position *scanVoxel, BattleUnit *excludeUnit, bool rememberObstacles, BattleUnit *potentialUnit = 0, bool hypoFreeLine = false);
 	/// Check validity for targetting a tile.
 	bool canTargetTile(Position *originVoxel, Tile *tile, int part, Position *scanVoxel, BattleUnit *excludeUnit, bool rememberObstacles);
 	/// Calculates the z voxel for shadows.
@@ -292,6 +292,12 @@ public:
 	void voxelCheckFlush();
 	/// Blows this tile up.
 	bool detonate(Tile* tile, int power);
+	/// Gets the voxel a throw at this tile is aimed at (the point the execution validates and deviates from).
+	Position getThrowTargetVoxel(Position target) const;
+	/// The aim points of a curved shot or a throw, in the order the execution tries them (no random draws).
+	std::vector<Position> getArcTargetVoxels(const BattleAction &action, bool *forced) const;
+	/// Would the execution find a parabola for this curved shot or throw right now (no random draws)?
+	bool arcShotPossible(BattleAction &action);
 	/// Validates a throwing action.
 	bool validateThrow(BattleAction &action, Position originVoxel, Position targetVoxel, int depth, double *curve = 0, int *voxelType = 0, bool forced = false);
 	/// Opens any doors this door is connected to.
@@ -311,6 +317,9 @@ public:
 	/// Update game state after script hook execution.
 	void updateGameStateAfterScript(BattleActionAttack battleActionAttack, Position pos);
 
+private:
+	/// R2: the danger zone of an enemy's grenade - the whole square on the blast's levels.
+	void setDangerZone_r2(Position pos, int radius, BattleUnit *unit);
 };
 
 }

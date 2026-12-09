@@ -1056,6 +1056,7 @@ const BattleUnit *SavedBattleGame::getSelectedUnit() const
 void SavedBattleGame::setSelectedUnit(BattleUnit *unit)
 {
 	_selectedUnit = unit;
+	_resumeAfter = nullptr; // I1 (L2M2): an explicit selection - the place is forgotten
 }
 
 /**
@@ -1065,6 +1066,13 @@ void SavedBattleGame::clearUnitSelection(BattleUnit *unit)
 {
 	if (_selectedUnit == unit)
 	{
+		// I1 (L2M2), R2: on the enemy's turn its traversal goes on after the place of the unit that left it, not from the start
+		if (unit && _side == FACTION_HOSTILE && AiProbe::foeR2())
+		{
+			_resumeAfter = unit;
+			_resumeTurn = _turn;
+			_resumeSide = (int)_side;
+		}
 		_selectedUnit = nullptr;
 	}
 	if (_undoUnit == unit)
@@ -1134,7 +1142,16 @@ BattleUnit *SavedBattleGame::selectPlayerUnit(int dir, bool checkReselect, bool 
 		end = _units.begin();
 	}
 
-	auto i = std::find(_units.begin(), _units.end(), _selectedUnit);
+	// I1 (L2M2): no unit selected on the enemy's turn because the acting one left - go on after its place
+	BattleUnit *from = _selectedUnit;
+	BattleUnit *fallen = nullptr;
+	if (!from && _resumeAfter && dir > 0 && _resumeTurn == _turn && _resumeSide == (int)_side && _side == FACTION_HOSTILE
+		&& std::find(_units.begin(), _units.end(), _resumeAfter) != _units.end())
+	{
+		from = fallen = _resumeAfter;
+	}
+	_resumeAfter = nullptr;
+	auto i = std::find(_units.begin(), _units.end(), from);
 	do
 	{
 		// no unit selected
@@ -1153,13 +1170,17 @@ BattleUnit *SavedBattleGame::selectPlayerUnit(int dir, bool checkReselect, bool 
 			i = begin;
 		}
 		// back to where we started... no more units found
+		if (*i == from && fallen)
+		{
+			return _selectedUnit; // the fallen unit's place again: none left (_selectedUnit is null)
+		}
 		if (*i == _selectedUnit)
 		{
 			if (checkReselect && !_selectedUnit->reselectAllowed())
 				_selectedUnit = 0;
 			return _selectedUnit;
 		}
-		else if (_selectedUnit == 0 && i == begin)
+		else if (from == 0 && i == begin)
 		{
 			return _selectedUnit;
 		}
@@ -2582,6 +2603,10 @@ Node *SavedBattleGame::getSpawnNode(int nodeRank, BattleUnit *unit)
  */
 Node *SavedBattleGame::getPatrolNode(bool scout, BattleUnit *unit, Node *fromNode)
 {
+	if (AiProbe::r2Foe(unit))
+	{
+		return getPatrolNode(scout, unit, fromNode, nullptr);
+	}
 	std::vector<Node *> compliantNodes;
 	Node *preferred = 0;
 
@@ -2673,6 +2698,152 @@ Node *SavedBattleGame::getPatrolNode(bool scout, BattleUnit *unit, Node *fromNod
 		if (Options::traceAI) { Log(LOG_INFO) << "Choosing node flagged " << preferred->getFlags(); }
 		return preferred;
 	}
+}
+
+/**
+ * Is a patrol place safe for this unit to stand on: you are not a firefighter, do not patrol into fire; aliens don't run
+ * into a grenade blast. Every tile the unit will stand on is asked (a large unit stands on four), not its corner only.
+ * @param unit The patrolling unit.
+ * @param pos The place (the unit's corner tile there).
+ * @return True when no tile under the unit there burns or, for an alien, is in a blast.
+ */
+bool SavedBattleGame::isPatrolPlaceSafe(const BattleUnit *unit, Position pos) const
+{
+	const int size = unit->getArmor()->getSize();
+	for (int x = 0; x < size; ++x)
+	{
+		for (int y = 0; y < size; ++y)
+		{
+			const Tile *t = getTile(pos + Position(x, y, 0));
+			if (!t || t->getFire() || (unit->getFaction() == FACTION_HOSTILE && t->getDangerous()))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+Node *SavedBattleGame::getPatrolNode(bool scout, BattleUnit *unit, Node *fromNode, Node *avoid)
+{
+	std::vector<Node *> compliantNodes;
+	Node *preferred = 0;
+
+	if (fromNode == 0)
+	{
+		if (Options::traceAI) { Log(LOG_INFO) << "This alien got lost. :("; }
+		// a map with no route nodes at all, or with dummies only: there is nowhere to patrol to
+		// (the draw below would divide by zero or never end). A map with nodes draws as before
+		if (std::none_of(_nodes.begin(), _nodes.end(), [](const Node *n) { return !n->isDummy(); }))
+		{
+			return 0;
+		}
+		fromNode = getNodes()->at(RNG::generate(0, getNodes()->size() - 1));
+		while (fromNode->isDummy())
+		{
+			fromNode = getNodes()->at(RNG::generate(0, getNodes()->size() - 1));
+		}
+	}
+
+	// scouts roam all over while all others shuffle around to adjacent nodes at most:
+	const int end = scout ? getNodes()->size() : fromNode->getNodeLinks()->size();
+
+	for (int i = 0; i < end; ++i)
+	{
+		// links below 1 are exits and "no link"; a link past the list (a damaged save) leads nowhere either
+		if (!scout && (fromNode->getNodeLinks()->at(i) < 1 || (size_t)fromNode->getNodeLinks()->at(i) >= _nodes.size())) continue;
+
+		Node *n = getNodes()->at(scout ? i : fromNode->getNodeLinks()->at(i));
+		if ( !n->isDummy()																				// don't consider dummy nodes.
+			&& (n->getFlags() > 0 || n->getRank() > 0 || scout)											// for non-scouts we find a node with a desirability above 0
+			&& (!(n->getType() & Node::TYPE_SMALL) || unit->isSmallUnit())								// the small unit bit is not set or the unit is small
+			&& (!(n->getType() & Node::TYPE_FLYING) || unit->getMovementType() == MT_FLY)	// the flying unit bit is not set or the unit can fly
+			&& !n->isAllocated()																		// check if not allocated
+			&& !(n->getType() & Node::TYPE_DANGEROUS)													// don't go there if an alien got shot there; stupid behavior like that
+			&& setUnitPosition(unit, n->getPosition(), true)											// check if not already occupied
+			&& isPatrolPlaceSafe(unit, n->getPosition())												// no fire, and for aliens no grenade blast, under any part of the unit
+			&& (!scout || n != fromNode)																// scouts push forward
+			&& (scout || !avoid || n != avoid)    // step 1 E1 (L2S1): a guard not back to the node it came from
+			&& n->getPosition().x > 0 && n->getPosition().y > 0)
+		{
+			if (AiProbe::oxceFixes())
+			{
+				// O7 (BetterAI): the rank test above came to nothing - its case is inside the last one; a node of the unit's
+				// own rank goes first, the higher flags among equals
+				auto ownRank = [unit](const Node *node)
+				{
+					return unit->getRankInt() >= 0 && node->getRank() == Node::getNodeRank(unit->getRankInt(), 0);
+				};
+				if (!preferred
+					|| (ownRank(n) && !ownRank(preferred))
+					|| (ownRank(n) == ownRank(preferred) && preferred->getFlags() < n->getFlags()))
+				{
+					preferred = n;
+				}
+			}
+			else if (!preferred
+				|| (unit->getRankInt() >=0 &&
+					preferred->getRank() == Node::getNodeRank(unit->getRankInt(), 0) &&
+					preferred->getFlags() < n->getFlags())
+				|| preferred->getFlags() < n->getFlags())
+			{
+				preferred = n;
+			}
+			compliantNodes.push_back(n);
+		}
+	}
+
+	if (compliantNodes.empty())
+	{
+		if (avoid && !scout)
+		{
+			return 0; // step 1 E1 (L2S1): the caller asks again without avoid - as before
+		}
+		if (Options::traceAI) { Log(LOG_INFO) << (scout ? "Scout " : "Guard") << " found on patrol node! XXX XXX XXX"; }
+		if (unit->isBigUnit() && !scout)
+		{
+			return getPatrolNode(true, unit, fromNode); // move dammit
+		}
+		else
+			return 0;
+	}
+
+	if (scout)
+	{
+		// scout picks a random destination:
+		return compliantNodes[RNG::generate(0, compliantNodes.size() - 1)];
+	}
+	else
+	{
+		if (!preferred) return 0;
+
+		// non-scout patrols to highest value unoccupied node that's not fromNode
+		if (Options::traceAI) { Log(LOG_INFO) << "Choosing node flagged " << preferred->getFlags(); }
+		return preferred;
+	}
+}
+
+/**
+ * Step 1 H1 (stand, L2S1): a psi panic landed on the unit - counted per turn and side.
+ */
+void SavedBattleGame::noteAiPanic(int victimId)
+{
+	const int key = getTurn() * 8 + (int)getSide();
+	auto &p = _aiPanics[victimId];
+	if (p.first != key)
+	{
+		p = std::make_pair(key, 0);
+	}
+	++p.second;
+}
+
+/**
+ * How many psi panics landed on the unit this turn and side.
+ */
+int SavedBattleGame::aiPanics(int victimId) const
+{
+	auto it = _aiPanics.find(victimId);
+	return it != _aiPanics.end() && it->second.first == getTurn() * 8 + (int)getSide() ? it->second.second : 0;
 }
 
 /**

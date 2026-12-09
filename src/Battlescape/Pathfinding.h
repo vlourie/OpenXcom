@@ -52,6 +52,7 @@ private:
 	BattleUnit *_unit;
 	bool _pathPreviewed;
 	bool _strafeMove;
+	bool _atDestination = false;
 	bool _ctrlUsed = false;
 	bool _altUsed = false;
 	PathfindingCost _totalTUCost;
@@ -296,6 +297,9 @@ private:
 
 	/// Checks whether a path is ready and gives the first direction.
 	int getStartDirection() const;
+	/// The last calculate() was asked for the tile the unit stands on (an empty path that
+	/// is not a refusal).
+	bool atDestination() const;
 	/// Dequeues a direction.
 	int dequeuePath();
 	/// Gets the TU cost to move from 1 tile to the other.
@@ -327,6 +331,8 @@ private:
 	void setUnit(BattleUnit *unit);
 	/// Gets all reachable tiles, based on cost.
 	std::vector<int> findReachable(const BattleUnit *unit, const BattleActionCost &cost);
+	/// L3: the same in the given movement type (BAM_RUN for a running escape).
+	std::vector<int> findReachable(const BattleUnit *unit, const BattleActionCost &cost, BattleActionMove bam);
 	/// The time units the last findReachable spent to get to pos, or -1 if it did not get there.
 	int reachedTU(Position pos);
 	/// Gets _totalTUCost; finds out whether we can hike somewhere in this turn or not.

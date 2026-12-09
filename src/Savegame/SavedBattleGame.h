@@ -85,6 +85,9 @@ private:
 	std::vector<MapDataSet*> _mapDataSets;
 	std::vector<Tile> _tiles;
 	BattleUnit *_selectedUnit, *_undoUnit, *_lastSelectedUnit;
+	/// I1 (L2M2), R2: the enemy unit that left the selection (died, fell, converted) - the traversal goes on after its place
+	BattleUnit *_resumeAfter = nullptr;
+	int _resumeTurn = -1, _resumeSide = -1;
 	std::vector<Node*> _nodes;
 	std::vector<BattleUnit*> _units;
 	std::vector<BattleItem*> _items, _deleted;
@@ -96,6 +99,8 @@ private:
 	std::string _reinforcementsDeployment, _reinforcementsRace;
 	int _reinforcementsItemLevel;
 	std::map<std::string, int> _reinforcementsMemory;
+	/// Step 1 H1 (L2S1), R2: psi panics landed on a unit - its id -> (turn * 8 + side, how many); not saved.
+	std::map<int, std::pair<int, int>> _aiPanics;
 	std::vector< std::vector<int> > _reinforcementsBlocks;
 	std::vector< std::vector<std::string> > _flattenedMapTerrainNames;
 	std::vector< std::vector<std::string> > _flattenedMapBlockNames;
@@ -494,6 +499,14 @@ public:
 	Node *getSpawnNode(int nodeRank, BattleUnit *unit);
 	/// Gets a patrol node.
 	Node *getPatrolNode(bool scout, BattleUnit *unit, Node *fromNode);
+	/// R2: the enemy's patrol node - a safe place under every tile of the unit, not the node in avoid.
+	Node *getPatrolNode(bool scout, BattleUnit *unit, Node *fromNode, Node *avoid);
+	/// Is a patrol place free of fire (and, for aliens, of grenade blasts) under every tile of the unit?
+	bool isPatrolPlaceSafe(const BattleUnit *unit, Position pos) const;
+	/// Step 1 H1 (L2S1): a psi panic landed on the unit (by its id) - counted per turn and side.
+	void noteAiPanic(int victimId);
+	/// How many psi panics landed on the unit this turn and side.
+	int aiPanics(int victimId) const;
 	/// Carries out new turn preparations.
 	void prepareNewTurn();
 	/// Revives unconscious units (health check).

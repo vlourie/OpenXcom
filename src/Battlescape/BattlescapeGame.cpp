@@ -17,7 +17,10 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include <sstream>
+#include <set>
+#include <algorithm>
 #include "BattlescapeGame.h"
+#include "Inventory.h"
 #include "BattlescapeState.h"
 #include "AiProbe.h"
 #include "AiCoverMap.h"
@@ -69,6 +72,48 @@ namespace OpenXcom
 {
 
 bool BattlescapeGame::_debugPlay = false;
+
+// "an item on this tile is not to be tried again by this side this turn" is kept apart from
+// the blast flag of the tile. The flag is read by the blast estimate, the ambush, the escape and the patrol, and a tile with
+// an item nobody could reach is not a tile about to explode. Tiles are kept by index, emptied when the side or the turn
+// changes and when a battle starts. No RNG.
+namespace
+{
+std::set<int> noItemTiles;
+/// (unit id, tile index): no route to the item on that tile was found for that unit this turn.
+std::set<std::pair<int, int> > noItemRoutes;
+int noItemKey = -1;
+void noItemSync(SavedBattleGame *save)
+{
+	const int key = save->getTurn() * 4 + (int)save->getSide();
+	if (key != noItemKey)
+	{
+		noItemKey = key;
+		noItemTiles.clear();
+		noItemRoutes.clear();
+	}
+}
+/// The item on this tile is given up for the rest of the side's turn.
+void itemTileGiveUp(SavedBattleGame *save, Tile *tile)
+{
+	noItemSync(save);
+	noItemTiles.insert(save->getTileIndex(tile->getPosition()));
+}
+/// Is an item on this tile out of the question: a blast is expected there or it was given up.
+bool itemTileOut(SavedBattleGame *save, const Tile *tile)
+{
+	if (tile->getDangerous())
+	{
+		return true;
+	}
+	noItemSync(save);
+	return noItemTiles.count(save->getTileIndex(tile->getPosition())) != 0;
+}
+}
+
+
+/// N4 (L2M3), R2: the hostile side's actions per selection (OXCE: 2).
+static const int FOE_ACTIONS = 4;
 
 /**
  * Update value of TU and Energy
@@ -189,6 +234,9 @@ BattlescapeGame::BattlescapeGame(SavedBattleGame *save, BattlescapeState *parent
 	{
 		_allEnemiesNeutralized = true; // just in case
 	}
+	noItemTiles.clear();
+	noItemRoutes.clear();
+	noItemKey = -1;
 
 	_currentAction.actor = 0;
 	_currentAction.targeting = false;
@@ -391,6 +439,10 @@ bool BattlescapeGame::carefulGuard(BattleUnit *unit)
  */
 void BattlescapeGame::handleAI(BattleUnit *unit)
 {
+	if (AiProbe::r2Foe(unit))
+	{
+		return handleAI_r2(unit);
+	}
 	std::ostringstream ss;
 
 	AiProbe::passStartNote(_save, unit); // P0-D: the first unit of a side's turn - where its traversal began
@@ -642,6 +694,338 @@ void BattlescapeGame::handleAI(BattleUnit *unit)
 		}
 	}
 
+	if (retryRule)
+	{
+		// AI3-RETRY: p - the walk found no path, s - its walk was pushed (and may stop at once), a - an attack
+		ai->retryRemember(action, action.type == BA_WALK ? (_save->getPathfinding()->getStartDirection() != -1 ? 's' : 'p') : 'a');
+	}
+	if (action.type == BA_NONE)
+	{
+		if (carefulGuard(unit))
+		{
+			return;
+		}
+		_parentState->debug("Idle");
+		_AIActionCounter = 0;
+		if (_save->selectNextPlayerUnit(true, _AISecondMove) == 0)
+		{
+			if (!_save->getDebugMode())
+			{
+				_endTurnRequested = true;
+				statePushBack(0); // end AI turn
+			}
+			else
+			{
+				_save->selectNextPlayerUnit();
+				_debugPlay = true;
+			}
+		}
+		if (_save->getSelectedUnit())
+		{
+			_parentState->updateSoldierInfo();
+			getMap()->getCamera()->focusOn(_save->getSelectedUnit()->getPosition());
+			// P0-D (clean2): the second pass begins when the selection wrapped round (the bot's turn: by index, upstream: by id)
+			if (AiProbe::secondPassWrapped(_save, unit, _save->getSelectedUnit()))
+			{
+				_AISecondMove = true;
+			}
+		}
+	}
+}
+
+/// N4 (L2M3): the actions a selection allows - the hostile side FOE_ACTIONS, the others as AiProbe::maxActions.
+static int aiActionCap(const BattleUnit *unit)
+{
+	return unit && unit->getFaction() == FACTION_HOSTILE ? FOE_ACTIONS : AiProbe::maxActions(unit);
+}
+
+/**
+ * Handles the processing of the AI states of a unit.
+ * @param unit Pointer to a unit.
+ */
+void BattlescapeGame::handleAI_r2(BattleUnit *unit)
+{
+	std::ostringstream ss;
+
+	AiProbe::passStartNote(_save, unit); // P0-D: the first unit of a side's turn - where its traversal began
+#ifdef OXCE_AI_DEV
+	AiCoverMap::update(_save); // the enemy's cover map (OXCE_AI_COVERMAP): built on the first decision, refreshed after
+#endif
+	if (unit->getTimeUnits() <= 5)
+	{
+		unit->dontReselect();
+	}
+	// COUNTER_FIX (clean1: always in the bench): a counter another unit left (it died, fell unconscious, lost the selection) does not carry over
+	if (AiProbe::counterCheck(_save, unit, _AIActionCounter))
+	{
+		_AIActionCounter = 0;
+	}
+	if (_AIActionCounter >= aiActionCap(unit) || !unit->reselectAllowed() || unit->getTurnsSinceStunned() == 0) //stun check for restoring OXC behavior that AI does not attack after waking up even having full TU
+	{
+		if (carefulGuard(unit))
+		{
+			return;
+		}
+		if (_save->selectNextPlayerUnit(true, _AISecondMove) == 0)
+		{
+			if (!_save->getDebugMode())
+			{
+				_endTurnRequested = true;
+				statePushBack(0); // end AI turn
+			}
+			else
+			{
+				_save->selectNextPlayerUnit();
+				_debugPlay = true;
+			}
+		}
+		if (_save->getSelectedUnit())
+		{
+			_parentState->updateSoldierInfo();
+			getMap()->getCamera()->focusOn(_save->getSelectedUnit()->getPosition());
+			// P0-D (clean2): the second pass begins when the selection wrapped round (the bot's turn: by index, upstream: by id)
+			if (AiProbe::secondPassWrapped(_save, unit, _save->getSelectedUnit()))
+			{
+				_AISecondMove = true;
+			}
+		}
+		_AIActionCounter = 0;
+		return;
+	}
+
+	unit->setVisible(false); //Possible TODO: check number of player unit observers, then hide the unit if no one can see it. Should then be able to skip the next FOV call.
+
+	_save->getTileEngine()->calculateFOV(unit->getPosition(), 1, false); // might need this populate _visibleUnit for a newly-created alien.
+		// it might also help chryssalids realize they've zombified someone and need to move on
+		// it should also hide units when they've killed the guy spotting them
+		// it's also for good luck
+
+	AIModule *ai = unit->getAIModule();
+	if (!ai)
+	{
+		// for some reason the unit had no AI routine assigned..
+		unit->setAIModule(new AIModule(_save, unit, 0));
+		ai = unit->getAIModule();
+	}
+	if (AiProbe::careful(unit))
+	{
+		// the bench bot: an AI module aims at the player by default, the bot's enemies are the hostiles
+		// (without this it sees nobody spotting it and counts its own soldiers in a grenade's blast)
+		ai->setTargetFaction(FACTION_HOSTILE);
+	}
+	_AIActionCounter++;
+	AiProbe::counterOwn(_save, unit, _AIActionCounter);
+	if (_AIActionCounter > 2)
+	{
+		AiProbe::tally(unit, "act.extra");
+	}
+	if (_AIActionCounter == 1)
+	{
+		_playedAggroSound = false;
+		unit->setHiding(false);
+		if (Options::traceAI) { Log(LOG_INFO) << "#" << unit->getId() << "--" << unit->getType(); }
+	}
+
+	BattleAction action;
+	action.actor = unit;
+	action.number = _AIActionCounter;
+	AiProbe::beforeThink(_save, unit);
+	// AI3-RETRY (bench): a walk or attack handed on that left the unit's state as it was is not handed on again in that state
+	static const bool failedRetry = AiProbe::param("OXCE_AI_FAILED_RETRY", 0) != 0;
+	const bool retryRule = failedRetry && unit->getFaction() != FACTION_PLAYER;
+	if (retryRule)
+	{
+		ai->retryBegin();
+	}
+	unit->think(&action);
+
+	if (action.type == BA_RETHINK)
+	{
+		_parentState->debug("Rethink");
+		unit->think(&action);
+	}
+
+	_AIActionCounter = action.number;
+	BattleItem *weapon = unit->getMainHandWeapon();
+	// the careful bot picks up as the AI does when told to more actively, but only out of every enemy's sight it knows of
+	const bool botArms = AiProbe::pickUp(unit);
+	bool pickUpWeaponsMoreActively = unit->getPickUpWeaponsMoreActively() || botArms;
+	bool weaponPickedUp = false;
+	bool walkToItem = false;
+	// The think has chosen a grenade throw and already charged its priming (AI_COMBAT branch
+	// of AIModule::think) - the pick-up below would replace that action (walk to the item) or spend the rest on taking an
+	// item and thinking again. The throw goes first; the unit is still unarmed at its next decision and looks for a weapon then.
+	const bool keepThrow = unit->getOriginalFaction() != FACTION_PLAYER
+		&& action.type == BA_THROW && action.weapon && action.weapon->getRules()->isGrenadeOrProxy()
+		// only where the unit would have gone looking for an item (the very condition of the branch below)
+		&& ((unit->getOriginalFaction() == FACTION_HOSTILE && unit->getVisibleUnits()->empty()) || pickUpWeaponsMoreActively);
+	if (!keepThrow && (!weapon || !weapon->haveAnyAmmo()))
+	{
+		if (unit->getOriginalFaction() != FACTION_PLAYER)
+		{
+			if ((unit->getOriginalFaction() == FACTION_HOSTILE && unit->getVisibleUnits()->empty()) || pickUpWeaponsMoreActively)
+			{
+				weaponPickedUp = findItem(&action, pickUpWeaponsMoreActively, walkToItem);
+			}
+		}
+		else if (botArms && unit->getVisibleUnits()->empty())
+		{
+			weaponPickedUp = findBotWeapon(&action, walkToItem);
+			AiProbe::tally(unit, weaponPickedUp ? "arms.take" : walkToItem ? "arms.walk" : "arms.none");
+		}
+	}
+	if (pickUpWeaponsMoreActively && weaponPickedUp)
+	{
+		// you have just picked up a weapon... use it if you can!
+		_parentState->debug("Re-Rethink");
+		unit->getAIModule()->setWeaponPickedUp();
+		// 096 fix: the new decision starts from the defaults of a fresh BattleAction, not from the flags of the
+		// decision it replaces; a real escape (AIModule::think, AI_ESCAPE) and an ambush set their own flags again
+		action.desperate = false;
+		action.finalAction = false;
+		action.run = false;
+		action.kneel = false;
+		action.finalFacing = -1;
+		unit->think(&action);
+	}
+
+	if (unit->getCharging() != 0)
+	{
+		if (unit->hasAggroSound() && !_playedAggroSound)
+		{
+			getMod()->getSoundByDepth(_save->getDepth(), unit->getRandomAggroSound())->play(-1, getMap()->getSoundAngle(unit->getPosition()));
+			_playedAggroSound = true;
+		}
+	}
+	// AI3-RETRY (bench): the action failed before in this very state - in place of the empty try, the think that followed it
+	// (it may roll other dice): within the selection's actions, counted as one; banned again, or none left - the selection ends
+	// (BA_NONE), as when the counter runs out. No time units, no turn, no view change.
+	if (retryRule)
+	{
+		char why = ai->retryBanned(action);
+		if (why != 0 && _AIActionCounter < aiActionCap(unit))
+		{
+			AiProbe::note(unit, (std::string("retry.rethink ") + why + std::to_string((int)action.type)).c_str());
+			_AIActionCounter++;
+			AiProbe::counterOwn(_save, unit, _AIActionCounter);
+			action.number = _AIActionCounter;
+			unit->think(&action);
+			if (action.type == BA_RETHINK)
+			{
+				unit->think(&action);
+			}
+			_AIActionCounter = action.number;
+			why = ai->retryBanned(action);
+		}
+		if (why != 0)
+		{
+			AiProbe::note(unit, (std::string("retry.end ") + why + std::to_string((int)action.type)).c_str());
+			action.type = BA_NONE;
+		}
+	}
+	AiProbe::logDecision(_save, unit, action);
+	AiProbe::blockedStepDecide(_save, unit);
+	if (AiProbe::knownOccupantPath())
+	{
+		ai->knownOccupantDecided(action);
+	}
+	if (AiProbe::knownOccupantPathV2())
+	{
+		ai->knownOccupantV2Decided(action);
+	}
+	if (AiProbe::patrolReuseProbe())
+	{
+		ai->patrolReuseDecided(action);
+	}
+	if (action.type == BA_WALK)
+	{
+		ss << "Walking to " << action.target;
+		_parentState->debug(ss.str());
+
+		auto* targetTile = _save->getTile(action.target);
+		// KNOWN_OCCUPANT_PATH_V2 (bench): the walk to the point findFirePoint / setupAmbush chose keeps that branch's target blocked
+		const BattleUnit *ko2 = AiProbe::knownOccupantPathV2() ? ai->knownOccupantV2Walk(action) : 0;
+		if (targetTile)
+		{
+			if (ko2)
+			{
+				_save->getPathfinding()->setKnownOccupant(action.actor, ko2);
+			}
+			// L3 (085): the path is found in the movement the decision chose (a run for a running escape or charge), as
+			// UnitWalkBState will charge its steps; BAM_NORMAL for a walk, as before
+			_save->getPathfinding()->calculate(action.actor, action.target, action.getMoveType());
+			// its search again without the remembered step is the same walk's: the target stays blocked
+			AiProbe::blockedStepPlan(_save, unit, action);
+			if (ko2)
+			{
+				_save->getPathfinding()->setKnownOccupant(0, 0);
+				ai->knownOccupantV2Walked(action, _save->getPathfinding()->getStartDirection() != -1, _save->getPathfinding()->takeKnownOccupantHits());
+			}
+		}
+		if (AiProbe::knownOccupantPath())
+		{
+			ai->knownOccupantWalked(action, _save->getPathfinding()->getStartDirection() != -1);
+		}
+		AiProbe::walkPlanned(_save, unit, _save->getPathfinding()->getStartDirection() != -1, walkToItem);
+		if (!walkToItem && ai->isPatrolWalk(action) && AiProbe::patrolStunReserve(_save, unit, action, _save->getPathfinding()->getStartDirection() != -1))
+		{
+			// PATROL_STUN_RESERVE_V1 (bench): the walk would leave the armor's stun recovery at or below zero
+			// (V2 has already cut the path to its safe prefix and gets here only when no step is safe)
+			_save->getPathfinding()->abortPath();
+		}
+		if (!walkToItem && ai->isPatrolWalk(action) && (ai->patrolNoEnergyStep(action, _save->getPathfinding()->getStartDirection() != -1)
+			|| ai->patrolReserveStep(action, _save->getPathfinding()->getStartDirection() != -1) // step 3 (L2S3): by the reserve
+			|| AiProbe::patrolOutOfEnergy(_save, unit, action, _save->getPathfinding()->getStartDirection() != -1)))
+		{
+			ai->spendPatrol();
+		}
+		if (_save->getPathfinding()->getStartDirection() != -1)
+		{
+			statePushBack(new UnitWalkBState(this, action));
+		}
+		else if (walkToItem)
+		{
+			// impossible to walk to this tile, don't try to pick up an item from there for the rest of the turn
+			itemTileGiveUp(_save, targetTile);
+		}
+	}
+
+	if (action.type == BA_SNAPSHOT || action.type == BA_AUTOSHOT || action.type == BA_AIMEDSHOT || action.type == BA_THROW || action.type == BA_HIT || action.type == BA_MINDCONTROL || action.type == BA_USE || action.type == BA_PANIC || action.type == BA_LAUNCH)
+	{
+		ss.clear();
+		ss << "Attack type=" << action.type << " target="<< action.target << " weapon=" << action.weapon->getRules()->getType();
+		_parentState->debug(ss.str());
+		action.updateTU();
+		if (action.type == BA_MINDCONTROL || action.type == BA_PANIC || action.type == BA_USE)
+		{
+			statePushBack(new PsiAttackBState(this, action));
+		}
+		else
+		{
+			statePushBack(new UnitTurnBState(this, action));
+			if (action.type == BA_HIT)
+			{
+				statePushBack(new MeleeAttackBState(this, action));
+			}
+			else
+			{
+				statePushBack(new ProjectileFlyBState(this, action));
+			}
+		}
+	}
+
+	// step 3 B3 (L2S3): the enemy ambusher's turn on its own tile (AIModule::ambushTurn checked that the whole turn and the reaction
+	// snapshot after it are paid) - pushed as carefulGuard turns the bot; the unit's selection ends, as at the end of an ambush walk
+	if (action.type == BA_TURN && unit->getFaction() == FACTION_HOSTILE)
+	{
+		statePushBack(new UnitTurnBState(this, action));
+		if (!ai->medicTurn())
+		{
+			unit->dontReselect();
+		}
+		// H10 (L2M1): the medic's turn keeps the selection - it binds the comrade in front at its next decision
+		return;
+	}
 	if (retryRule)
 	{
 		// AI3-RETRY: p - the walk found no path, s - its walk was pushed (and may stop at once), a - an attack
@@ -1500,7 +1884,8 @@ void BattlescapeGame::popState()
 			if (_save->getSide() != FACTION_PLAYER && !_debugPlay)
 			{
 				// AI does three things per unit, before switching to the next, or it got killed before doing the second thing
-				if (_AIActionCounter > 2 || _save->getSelectedUnit() == 0 || _save->getSelectedUnit()->isOut())
+				// (N4, R2: the hostile side's window is FOE_ACTIONS long)
+				if (_AIActionCounter > (AiProbe::r2Foe(_save->getSelectedUnit()) ? FOE_ACTIONS : 2) || _save->getSelectedUnit() == 0 || _save->getSelectedUnit()->isOut())
 				{
 					_AIActionCounter = 0;
 					if (_states.empty() && _save->selectNextPlayerUnit(true) == 0)
@@ -1608,6 +1993,10 @@ void BattlescapeGame::setStateInterval(Uint32 interval)
  */
 bool BattlescapeGame::checkReservedTU(BattleUnit *bu, int tu, int energy, bool justChecking)
 {
+	if (AiProbe::r2Foe(bu))
+	{
+		return checkReservedTU_r2(bu, tu, energy, justChecking);
+	}
 	BattleActionCost cost;
 	cost.actor = bu;
 	cost.type = _save->getTUReserved(); // avoid changing _tuReserved in this method
@@ -1710,6 +2099,128 @@ bool BattlescapeGame::checkReservedTU(BattleUnit *bu, int tu, int energy, bool j
 }
 
 /**
+ * Checks against reserved time units and energy units.
+ * @param bu Pointer to the unit.
+ * @param tu Number of time units to check.
+ * @param energy Number of energy units to check.
+ * @param justChecking True to suppress error messages, false otherwise.
+ * @return bool Whether or not we got enough time units.
+ */
+bool BattlescapeGame::checkReservedTU_r2(BattleUnit *bu, int tu, int energy, bool justChecking)
+{
+	BattleActionCost cost;
+	cost.actor = bu;
+	cost.type = _save->getTUReserved(); // avoid changing _tuReserved in this method
+	cost.weapon = bu->getMainHandWeapon(false); // check TUs against slowest weapon if we have two weapons
+
+	if (_save->getSide() != bu->getFaction() || _save->getSide() == FACTION_NEUTRAL)
+	{
+		return tu <= bu->getTimeUnits();
+	}
+
+	if (_save->getSide() == FACTION_HOSTILE && !_debugPlay) // aliens reserve TUs as a percentage rather than just enough for a single action.
+	{
+		AIModule *ai = bu->getAIModule();
+		if (ai)
+		{
+			cost.type = ai->getReserveMode();
+		}
+		if (cost.type != BA_NONE) // step 2 B6-a (L2S2): asked for R2 always
+		{
+			cost.type = reserveAffordable(bu, cost.type, cost.weapon, tu, energy, justChecking, true);
+		}
+		cost.updateTU();
+		cost.Energy += energy;
+		cost.Time = tu; //override original
+		int share = 0;
+		switch (cost.type)
+		{
+		case BA_SNAPSHOT: share = (bu->getBaseStats()->tu / 3); break; // 33%
+		case BA_AUTOSHOT: share = ((bu->getBaseStats()->tu / 5)*2); break; // 40%
+		case BA_AIMEDSHOT: share = (bu->getBaseStats()->tu / 2); break; // 50%
+		default: break;
+		}
+		// step 2 B6-b (L2S2): the share kept is never below the snapshot it is kept for (the reaction is a snapshot of the weapon
+		// TileEngine picks; reserveAffordable above left a reserve only if that snapshot can be paid now)
+		int snapT = 0;
+		if (share > 0)
+		{
+			snapT = BattleActionCost(BA_SNAPSHOT, bu, bu->getMainHandWeapon(true, true)).Time;
+			share = std::max(share, snapT);
+		}
+		cost.Time += share;
+		const bool reserveOk = cost.Time <= 0 || cost.haveTU();
+		return reserveOk;
+	}
+
+	cost.updateTU();
+	// if the weapon has no autoshot, reserve TUs for snapshot
+	if (cost.Time == 0 && cost.type == BA_AUTOSHOT)
+	{
+		cost.type = BA_SNAPSHOT;
+		cost.updateTU();
+	}
+	// likewise, if we don't have a snap shot available, try aimed.
+	if (cost.Time == 0 && cost.type == BA_SNAPSHOT)
+	{
+		cost.type = BA_AIMEDSHOT;
+		cost.updateTU();
+	}
+	const int tuKneel = (_save->getKneelReserved() && !bu->isKneeled()  && bu->getArmor()->allowsKneeling(bu->getType() == "SOLDIER")) ? bu->getKneelDownCost() : 0;
+	// no aimed shot available? revert to none.
+	if (cost.Time == 0 && cost.type == BA_AIMEDSHOT)
+	{
+		if (tuKneel > 0)
+		{
+			cost.type = BA_KNEEL;
+		}
+		else
+		{
+			return true;
+		}
+	}
+
+	cost.Time += tuKneel;
+
+	//current TU is less that required for reserved shoot, we can't reserved anything.
+	if (!cost.haveTU() && !justChecking)
+	{
+		return true;
+	}
+
+	cost.Time += tu;
+	cost.Energy += energy;
+
+	if ((cost.type != BA_NONE || _save->getKneelReserved()) && !cost.haveTU())
+	{
+		if (!justChecking)
+		{
+			if (tuKneel)
+			{
+				switch (cost.type)
+				{
+				case BA_KNEEL: _parentState->warning("STR_TIME_UNITS_RESERVED_FOR_KNEELING"); break;
+				default: _parentState->warning("STR_TIME_UNITS_RESERVED_FOR_KNEELING_AND_FIRING");
+				}
+			}
+			else
+			{
+				switch (_save->getTUReserved())
+				{
+				case BA_SNAPSHOT: _parentState->warning("STR_TIME_UNITS_RESERVED_FOR_SNAP_SHOT"); break;
+				case BA_AUTOSHOT: _parentState->warning("STR_TIME_UNITS_RESERVED_FOR_AUTO_SHOT"); break;
+				case BA_AIMEDSHOT: _parentState->warning("STR_TIME_UNITS_RESERVED_FOR_AIMED_SHOT"); break;
+				default: ;
+				}
+			}
+		}
+		return false;
+	}
+
+	return true;
+}
+
+/**
  * AI2-D RESERVE_AFFORDABLE: the bench flag OXCE_AI_RESERVE_AFFORDABLE, read once (0 in a release build).
  * 0 off (AI2_BASELINE_A2H), 1 shadow (the verdict logged, play unchanged), 2 applied.
  */
@@ -1729,7 +2240,7 @@ int BattlescapeGame::reserveAffordableMode()
  * Target-dependent parts of the reaction (range, line of fire) are not known here and are not judged. No RNG, no state.
  * The [AITRACE] ai2d line is written (mode 1 and up) when the old reserve blocks a real move (not justChecking).
  */
-BattleActionType BattlescapeGame::reserveAffordable(BattleUnit *bu, BattleActionType reserve, BattleItem *reserveWeapon, int tu, int energy, bool justChecking)
+BattleActionType BattlescapeGame::reserveAffordable(BattleUnit *bu, BattleActionType reserve, BattleItem *reserveWeapon, int tu, int energy, bool justChecking, bool r2)
 {
 	BattleItem *w = bu->getMainHandWeapon(true, true); // the weapon TileEngine reacts with (AI: quickest)
 	BattleActionCost snap(BA_SNAPSHOT, bu, w);
@@ -1747,7 +2258,8 @@ BattleActionType BattlescapeGame::reserveAffordable(BattleUnit *bu, BattleAction
 	else if (!snap.haveTU())
 		why = bu->getTimeUnits() < snap.Time ? "tu" : "energy";
 	const bool affordable = (why[0] == 'o' && why[1] == 'k');
-	const int mode = reserveAffordableMode();
+	// step 2 B6-a (L2S2), R2: applied (2) for the hostile side's branch of checkReservedTU_r2
+	const int mode = r2 ? std::max(2, reserveAffordableMode()) : reserveAffordableMode();
 	if (!justChecking)
 	{
 		// the old reserve, as checkReservedTU computes it
@@ -2920,6 +3432,10 @@ Mod *BattlescapeGame::getMod()
  */
 bool BattlescapeGame::findItem(BattleAction *action, bool pickUpWeaponsMoreActively, bool& walkToItem)
 {
+	if (AiProbe::r2Foe(action->actor))
+	{
+		return findItem_r2(action, pickUpWeaponsMoreActively, walkToItem);
+	}
 	// terrorists don't have hands.
 	if (action->actor->getRankString() != "STR_LIVE_TERRORIST" || pickUpWeaponsMoreActively)
 	{
@@ -2963,6 +3479,18 @@ bool BattlescapeGame::findItem(BattleAction *action, bool pickUpWeaponsMoreActiv
 				}
 			}
 		}
+	}
+	return false;
+}
+
+bool BattlescapeGame::findItem_r2(BattleAction *action, bool pickUpWeaponsMoreActively, bool& walkToItem)
+{
+	// terrorists don't have hands.
+	if (action->actor->getRankString() != "STR_LIVE_TERRORIST" || pickUpWeaponsMoreActively)
+	{
+		// Every candidate in the order of its worth, the real inventory and the route asked before the walk
+		// (was: surveyItems() and the first candidate only)
+		return findItemChecked(action, pickUpWeaponsMoreActively, walkToItem);
 	}
 	return false;
 }
@@ -3039,6 +3567,10 @@ BattleItem *BattlescapeGame::surveyItems(BattleAction *action, bool pickUpWeapon
  */
 bool BattlescapeGame::worthTaking(BattleItem* item, BattleAction *action, bool pickUpWeaponsMoreActively)
 {
+	if (AiProbe::r2Foe(action->actor))
+	{
+		return worthTaking_r2(item, action, pickUpWeaponsMoreActively);
+	}
 	int worthToTake = 0;
 
 	// don't even think about making a move for that gun if you can see a target, for some reason
@@ -3121,6 +3653,87 @@ bool BattlescapeGame::worthTaking(BattleItem* item, BattleAction *action, bool p
 	return (worthToTake - (Position::distance2d(action->actor->getPosition(), item->getTile()->getPosition())*2)) > 5;
 }
 
+/**
+ * Assesses whether this item is worth trying to pick up, taking into account how many units we see,
+ * whether or not the Weapon has ammo, and if we have ammo FOR it,
+ * or, if it's ammo, checks if we have the weapon to go with it,
+ * assesses the attraction value of the item and compares it with the distance to the object,
+ * then returns false anyway.
+ * @param item The item to attempt to take.
+ * @param action A pointer to the action being performed.
+ * @return false.
+ */
+bool BattlescapeGame::worthTaking_r2(BattleItem* item, BattleAction *action, bool pickUpWeaponsMoreActively)
+{
+	int worthToTake = 0;
+
+	// don't even think about making a move for that gun if you can see a target, for some reason
+	// (maybe this should check for enemies spotting the tile the item is on?)
+	if (action->actor->getVisibleUnits()->empty() || pickUpWeaponsMoreActively)
+	{
+		// retrieve an insignificantly low value from the ruleset.
+		worthToTake = item->getRules()->getAttraction();
+
+		// it's always going to be worth while to try and take a blaster launcher, apparently
+		if (item->getRules()->getBattleType() == BT_FIREARM && item->getCurrentWaypoints() == 0)
+		{
+			// we only want weapons that HAVE ammo, or weapons that we have ammo FOR
+			bool ammoFound = true;
+			if (!item->haveAnyAmmo())
+			{
+				ammoFound = false;
+				for (const auto* bi : *action->actor->getInventory())
+				{
+					if (bi->getRules()->getBattleType() == BT_AMMO)
+					{
+						if (item->getRules()->getSlotForAmmo(bi->getRules()) != -1)
+						{
+							ammoFound = true;
+							break;
+						}
+					}
+				}
+			}
+			if (!ammoFound)
+			{
+				return false;
+			}
+		}
+
+		if (item->getRules()->getBattleType() == BT_AMMO)
+		{
+			// similar to the above, but this time we're checking if the ammo is suitable for a weapon we have.
+			bool weaponFound = false;
+			for (const auto* bi : *action->actor->getInventory())
+			{
+				if (bi->getRules()->getBattleType() == BT_FIREARM)
+				{
+					if (bi->getRules()->getSlotForAmmo(item->getRules()) != -1)
+					{
+						weaponFound = true;
+						break;
+					}
+				}
+			}
+			if (!weaponFound)
+			{
+				return false;
+			}
+		}
+	}
+
+	// The room is asked of the real inventory (canTakeItem, takeItem), not counted here as 25 slots less the items' areas
+
+	if (pickUpWeaponsMoreActively)
+	{
+		// Note: always true, the item must have passed this test already in surveyItems()
+		return worthToTake > 0;
+	}
+
+	// return false for any item that we aren't standing directly on top of with an attraction value less than 6 (aka always)
+	return (worthToTake - (Position::distance2d(action->actor->getPosition(), item->getTile()->getPosition())*2)) > 5;
+}
+
 
 /**
  * Picks the item up from the ground.
@@ -3134,6 +3747,10 @@ bool BattlescapeGame::worthTaking(BattleItem* item, BattleAction *action, bool p
  */
 int BattlescapeGame::takeItemFromGround(BattleItem* item, BattleAction *action)
 {
+	if (AiProbe::r2Foe(action->actor))
+	{
+		return takeItemFromGround_r2(item, action);
+	}
 	const int success = 0;
 	const int notEnoughTimeUnits = 1;
 	const int notEnoughSpace = 2;
@@ -3169,6 +3786,221 @@ int BattlescapeGame::takeItemFromGround(BattleItem* item, BattleAction *action)
 			}
 		}
 	}
+}
+
+/**
+ * Picks the item up from the ground.
+ *
+ * At this point we've decided it's worth our while to grab this item, so we try to do just that.
+ * First we check to make sure we have time units, then that we have space (using horrifying logic)
+ * then we attempt to actually recover the item.
+ * @param item The item to attempt to take.
+ * @param action A pointer to the action being performed.
+ * @return 0 if successful, 1 for no TUs, 2 for not enough room, 3 for "won't fit" and -1 for "something went horribly wrong".
+ */
+int BattlescapeGame::takeItemFromGround_r2(BattleItem* item, BattleAction *action)
+{
+	const int success = 0;
+	const int notEnoughTimeUnits = 1;
+	const int couldNotFit = 3;
+
+	// make sure we have time units
+	if (action->actor->getTimeUnits() < 6)
+	{
+		return notEnoughTimeUnits;
+	}
+	else
+	{
+		// takeItem() is the test of room; the count of 25 slots less the items' areas (answer 2) is gone
+		// check that the item will fit in our inventory, and if so, take it
+		if (takeItem(item, action))
+		{
+			return success;
+		}
+		else
+		{
+			return couldNotFit;
+		}
+	}
+}
+
+/**
+ * Tries to find an item and pick it up if possible.
+ * @return True if an item was picked up, false otherwise.
+ */
+/// BattleUnit::fitItemToInventory without the placement - the same tests, nothing moved.
+static bool fitsSection(BattleUnit *unit, const RuleInventory *slot, BattleItem *item)
+{
+	auto rule = item->getRules();
+	if (rule->canBePlacedIntoInventorySection(slot) == false)
+	{
+		return false;
+	}
+	if (slot->getType() == INV_HAND)
+	{
+		return !Inventory::overlapItems(unit, item, slot);
+	}
+	if (slot->getType() == INV_SLOT)
+	{
+		for (const RuleSlot &rs : *slot->getSlots())
+		{
+			if (!Inventory::overlapItems(unit, item, slot, rs.x, rs.y) && slot->fitItemInSlot(rule, rs.x, rs.y))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+/// Would takeItem() place this item, were the unit on its tile with the time units for it?
+/// The same switch as takeItem(), the same sections, the placement test above; the cost in time units is left to takeItem.
+static bool canTakeItem(Mod *mod, BattleUnit *unit, BattleItem *item)
+{
+	auto* rightWeapon = unit->getRightHandWeapon();
+	auto* leftWeapon = unit->getLeftHandWeapon();
+	auto canReload = [&](BattleItem *weapon)
+	{
+		if (weapon && weapon->isWeaponWithAmmo() && !weapon->haveAllAmmo())
+		{
+			int slot = weapon->getRules()->getSlotForAmmo(item->getRules());
+			return slot != -1 && !weapon->getAmmoForSlot(slot);
+		}
+		return false;
+	};
+	switch (item->getRules()->getBattleType())
+	{
+	case BT_AMMO:
+		return canReload(rightWeapon) || canReload(leftWeapon) || fitsSection(unit, mod->getInventoryBelt(), item);
+	case BT_GRENADE:
+	case BT_PROXIMITYGRENADE:
+		return fitsSection(unit, mod->getInventoryBelt(), item);
+	case BT_FIREARM:
+	case BT_MELEE:
+		return !rightWeapon && fitsSection(unit, mod->getInventoryRightHand(), item);
+	case BT_MEDIKIT:
+	case BT_SCANNER:
+		return fitsSection(unit, mod->getInventoryBackpack(), item);
+	case BT_MINDPROBE:
+		return !leftWeapon && fitsSection(unit, mod->getInventoryLeftHand(), item);
+	default:
+		return false;
+	}
+}
+
+/**
+ * findItem() with the same rules of attraction and worth, but
+ * - every candidate is tried in the order of its worth, not only the first one;
+ * - a candidate takeItem() could not place is refused before the walk (canTakeItem);
+ * - the route is checked before the walk (six searches at most), a candidate with no route is remembered for this unit
+ *   until the side's turn ends;
+ * - a tile that cannot be entered or reached is not marked as dangerous (that mark is read by escape, ambush, patrol and blast code).
+ */
+bool BattlescapeGame::findItemChecked(BattleAction *action, bool pickUpWeaponsMoreActively, bool& walkToItem)
+{
+	BattleUnit *unit = action->actor;
+	Mod *mod = _parentState->getGame()->getMod();
+	noItemSync(_save);
+	std::vector<std::pair<int, BattleItem*> > cands;
+	for (auto* bi : *_save->getItems())
+	{
+		if (bi->isOwnerIgnored() || !bi->getRules()->getAttraction() || !(bi->getTurnFlag() || pickUpWeaponsMoreActively))
+		{
+			continue;
+		}
+		// 091 (stand): an item that needs psi skill is no candidate for a unit without it - canUseWeapon() refuses it
+		// (psiRequired, psiSkill <= 0); dropped before the ranking, it cannot push a usable item out of first place
+		if (bi->getRules()->isPsiRequired() && unit->getBaseStats()->psiSkill <= 0)
+		{
+			continue;
+		}
+		if (bi->getSlot() && bi->getSlot()->getType() == INV_GROUND && bi->getTile() && !itemTileOut(_save, bi->getTile()))
+		{
+			int worth = bi->getRules()->getAttraction() / ((Position::distance2d(unit->getPosition(), bi->getTile()->getPosition()) * 2) + 1);
+			if (worth > 0)
+			{
+				cands.push_back(std::make_pair(worth, bi));
+			}
+		}
+	}
+	std::stable_sort(cands.begin(), cands.end(), [](const std::pair<int, BattleItem*> &a, const std::pair<int, BattleItem*> &b) { return a.first > b.first; });
+	int routes = 0;
+	for (auto& c : cands)
+	{
+		BattleItem *item = c.second;
+		Tile *tile = item->getTile();
+		const std::pair<int, int> memo = std::make_pair(unit->getId(), _save->getTileIndex(tile->getPosition()));
+		bool refused = false;
+		bool taken = false;
+		if (tile->getTUCost(O_OBJECT, unit->getMovementType()) == 255) refused = true; // cannot be entered
+		else if (noItemRoutes.count(memo)) refused = true; // no route was found this turn
+		else if (!worthTaking(item, action, pickUpWeaponsMoreActively)) refused = true;
+		else if (!canTakeItem(mod, unit, item)) refused = true; // takeItem() would not place it
+		else if (tile->getPosition() == unit->getPosition())
+		{
+			if (takeItemFromGround(item, action) == 0)
+			{
+				taken = true;
+			}
+			else
+			{
+				refused = true;
+			}
+		}
+		else if (tile->getUnit() && !tile->getUnit()->isOut()) refused = true; // occupied
+		else if (routes >= 6) refused = true; // the budget of searches is spent
+		else
+		{
+			++routes;
+			_save->getPathfinding()->calculate(unit, tile->getPosition(), BAM_NORMAL);
+			const bool route = _save->getPathfinding()->getStartDirection() != -1;
+			_save->getPathfinding()->abortPath();
+			if (!route)
+			{
+				noItemRoutes.insert(memo);
+				refused = true;
+			}
+		}
+		if (refused)
+		{
+			continue;
+		}
+		if (taken)
+		{
+			if (!item->haveAnyAmmo())
+			{
+				unit->reloadAmmo();
+			}
+			if (item->getGlow())
+			{
+				_save->getTileEngine()->calculateLighting(LL_ITEMS, unit->getPosition());
+				_save->getTileEngine()->calculateFOV(unit->getPosition(), item->getVisibilityUpdateRange(), false);
+			}
+			return true;
+		}
+		action->target = tile->getPosition();
+		action->type = BA_WALK;
+		walkToItem = true;
+		if (pickUpWeaponsMoreActively)
+		{
+			action->finalAction = false;
+			action->desperate = false;
+			unit->setHiding(false);
+		}
+		// step 6 I3 (L2S6): the enemy's walk to the item starts from a fresh decision's flags (all five, as "096" does on the
+		// think after a pick-up) - no run, kneel or final facing of the decision it replaces is carried into it
+		if (unit->getFaction() == FACTION_HOSTILE
+			&& (action->desperate || action->finalAction || action->run || action->kneel || action->finalFacing != -1))
+		{
+			action->desperate = false;
+			action->finalAction = false;
+			action->run = false;
+			action->kneel = false;
+			action->finalFacing = -1;
+		}
+		return false;
+	}
+	return false;
 }
 
 

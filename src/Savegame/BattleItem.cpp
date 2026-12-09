@@ -882,6 +882,25 @@ const BattleItem *BattleItem::getAmmoForAction(BattleActionType action) const
 }
 
 /**
+ * "the action can be done now" as the executor decides it (the strict overload above),
+ * without its side effects. The const overload answers another question - "is there ammo, or can it recharge".
+ */
+bool BattleItem::haveAmmoForActionNow(BattleActionType action) const
+{
+	auto* conf = getActionConf(action);
+	if (!conf)
+	{
+		return false;
+	}
+	if (conf->ammoSlot == RuleItem::AmmoSlotSelfUse)
+	{
+		return true;
+	}
+	auto* ammo = getAmmoForSlot(conf->ammoSlot);
+	return ammo && ammo->getAmmoQuantity() >= conf->spendPerShot;
+}
+
+/**
  * Get ammo used by action.
  * @param action Battle Action done using this item.
  * @param message Error message if weapon don't have ammo.

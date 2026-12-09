@@ -17,6 +17,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include <assert.h>
+#include <algorithm>
 #include <climits>
 #include <set>
 #include "TileEngine.h"
@@ -2233,7 +2234,7 @@ int TileEngine::checkVoxelExposure(Position *originVoxel, Tile *tile, BattleUnit
  * @param potentialUnit is a hypothetical unit to draw a virtual line of fire for AI. if left blank, this function behaves normally.
  * @return True if the unit can be targetted.
  */
-bool TileEngine::canTargetUnit(Position *originVoxel, Tile *tile, Position *scanVoxel, BattleUnit *excludeUnit, bool rememberObstacles, BattleUnit *potentialUnit)
+bool TileEngine::canTargetUnit(Position *originVoxel, Tile *tile, Position *scanVoxel, BattleUnit *excludeUnit, bool rememberObstacles, BattleUnit *potentialUnit, bool hypoFreeLine)
 {
 	Position targetVoxel = tile->getPosition().toVoxel() + Position(8, 8, 0);
 	std::vector<Position> _trajectory;
@@ -2260,6 +2261,7 @@ bool TileEngine::canTargetUnit(Position *originVoxel, Tile *tile, Position *scan
 	const bool onTile = diag && !fixLos;
 	bool lineFree = false;
 	Position firstFree;
+	const bool freeLineSeen = !diag;
 
 	int targetMinHeight = targetVoxel.z - tile->getTerrainLevel();
 	targetMinHeight += potentialUnit->getFloatHeight();
@@ -2358,6 +2360,13 @@ bool TileEngine::canTargetUnit(Position *originVoxel, Tile *tile, Position *scan
 			}
 			else if (test == V_EMPTY && hypothetical && !_trajectory.empty())
 			{
+				return true;
+			}
+			else if (hypoFreeLine && test == V_EMPTY && hypothetical && freeLineSeen && tileUnit != potentialUnit)
+			{
+				// R2 (the enemy's decision asks it): the branch above can never be taken - a free line leaves the trajectory
+				// EMPTY when storeTrajectory is false. A unit that does not stand on the tile is seen when a line reaches the
+				// place of its body unhit; a unit that does stand there keeps the ordinary hit test.
 				return true;
 			}
 			if (rememberObstacles && _trajectory.size()>0)
@@ -3982,6 +3991,99 @@ bool TileEngine::detonate(Tile* tile, int explosive)
 }
 
 /**
+ * Gets the voxel a throw at a tile is aimed at: the centre of the tile, one voxel above its ground level.
+ * The one calculation of this point - Projectile::calculateThrow (execution) and the AI planner both take it from here.
+ * @param target Position of the target tile.
+ * @return Position of the target voxel.
+ */
+Position TileEngine::getThrowTargetVoxel(Position target) const
+{
+	return target.toVoxel() + Position(8,8, (1 + -_save->getTile(target)->getTerrainLevel()));
+}
+
+/**
+ * The aim points of a curved shot or a throw, in the order the execution tries them. The one list: Projectile::calculateThrow
+ * (execution), the reaction check and the AI planner take it from here. Draws nothing from the random generator.
+ * @param action The action (type, actor, target tile).
+ * @param forced Set to true when the player forces the fire.
+ */
+std::vector<Position> TileEngine::getArcTargetVoxels(const BattleAction &action, bool *forced) const
+{
+	std::vector<Position> targets;
+	Tile *targetTile = _save->getTile(action.target);
+	Position targetVoxel = getThrowTargetVoxel(action.target);
+	if (forced) *forced = false;
+	if (action.type == BA_THROW)
+	{
+		targets.push_back(targetVoxel);
+	}
+	else
+	{
+		BattleUnit *tu = targetTile->getOverlappingUnit(_save);
+		if (Options::forceFire && _save->isCtrlPressed(true) && _save->getSide() == FACTION_PLAYER)
+		{
+			targets.push_back(action.target.toVoxel() + Position(0, 0, 12));
+			if (forced) *forced = true;
+		}
+		else if (tu && ((action.actor->getFaction() != FACTION_PLAYER) ||
+			tu->getVisible()))
+		{ //unit
+			targetVoxel.z += tu->getFloatHeight(); //ground level is the base
+			targets.push_back(targetVoxel + Position(0, 0, tu->getHeight()/2 + 1));
+			targets.push_back(targetVoxel + Position(0, 0, 2));
+			targets.push_back(targetVoxel + Position(0, 0, tu->getHeight() - 1));
+		}
+		else if (targetTile->getMapData(O_OBJECT) != 0)
+		{
+			targetVoxel = action.target.toVoxel() + Position(8,8,0);
+			targets.push_back(targetVoxel + Position(0, 0, 13));
+			targets.push_back(targetVoxel + Position(0, 0, 8));
+			targets.push_back(targetVoxel + Position(0, 0, 23));
+			targets.push_back(targetVoxel + Position(0, 0, 2));
+		}
+		else if (targetTile->getMapData(O_NORTHWALL) != 0)
+		{
+			targetVoxel = action.target.toVoxel() + Position(8,0,0);
+			targets.push_back(targetVoxel + Position(0, 0, 13));
+			targets.push_back(targetVoxel + Position(0, 0, 8));
+			targets.push_back(targetVoxel + Position(0, 0, 20));
+			targets.push_back(targetVoxel + Position(0, 0, 3));
+		}
+		else if (targetTile->getMapData(O_WESTWALL) != 0)
+		{
+			targetVoxel = action.target.toVoxel() + Position(0,8,0);
+			targets.push_back(targetVoxel + Position(0, 0, 13));
+			targets.push_back(targetVoxel + Position(0, 0, 8));
+			targets.push_back(targetVoxel + Position(0, 0, 20));
+			targets.push_back(targetVoxel + Position(0, 0, 2));
+		}
+		else if (targetTile->getMapData(O_FLOOR) != 0)
+		{
+			targets.push_back(targetVoxel);
+		}
+	}
+	return targets;
+}
+
+/**
+ * Would the execution find a parabola for this curved shot or throw right now? The same origin, aim points and test
+ * as Projectile::calculateThrow before its random deviation. Draws nothing from the random generator.
+ */
+bool TileEngine::arcShotPossible(BattleAction &action)
+{
+	bool forced = false;
+	const Position originVoxel = getOriginVoxel(action, 0);
+	for (const auto& pos : getArcTargetVoxels(action, &forced))
+	{
+		if (validateThrow(action, originVoxel, pos, _save->getDepth(), 0, 0, forced))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
  * Checks for chained explosions.
  *
  * Chained explosions are explosions which occur after an explosive map object is destroyed.
@@ -5314,6 +5416,7 @@ bool TileEngine::psiAttack(BattleActionAttack attack, BattleUnit *victim)
 
 		if (attack.type == BA_PANIC)
 		{
+			_save->noteAiPanic(victim->getId()); // step 1 H1 (L2S1): counted for the enemy's cap (R2)
 			int moraleLoss = victim->reduceByBravery(100);
 			if (moraleLoss > 0)
 				victim->moraleChange(-moraleLoss);
@@ -6477,6 +6580,10 @@ Position TileEngine::getOriginVoxel(BattleAction &action, Tile *tile)
  */
 void TileEngine::setDangerZone(Position pos, int radius, BattleUnit *unit)
 {
+	if (AiProbe::r2Foe(unit))
+	{
+		return setDangerZone_r2(pos, radius, unit);
+	}
 	Tile *tile = _save->getTile(pos);
 	if (!tile)
 	{
@@ -6513,6 +6620,55 @@ void TileEngine::setDangerZone(Position pos, int radius, BattleUnit *unit)
 							}
 						}
 					}
+				}
+			}
+		}
+	}
+}
+
+/**
+ * mark a region of the map as "dangerous" for a turn.
+ * @param pos is the epicenter of the explosion.
+ * @param radius how far to spread out.
+ * @param unit the unit that is triggering this action.
+ */
+void TileEngine::setDangerZone_r2(Position pos, int radius, BattleUnit *unit)
+{
+	Tile *tile = _save->getTile(pos);
+	if (!tile)
+	{
+		return;
+	}
+	// set the epicenter as dangerous
+	tile->setDangerous(true);
+	Position originVoxel = pos.toVoxel() + Position(8,8,12 + -tile->getTerrainLevel());
+	Position targetVoxel;
+	// The old loop never marked anything but the epicentre - a free line returns V_EMPTY
+	// with an EMPTY trajectory (calculateLineVoxel stores only the point of impact when storeTrajectory is false) and
+	// the test of its last point failed; the loop also left the +radius edge out. A free line is a free line, the square is whole, and the
+	// levels are the ones the AI's own blast model counts (explosiveEfficacy: |dz| <= battleExplosionHeight).
+	const int levels = Clamp(Options::battleExplosionHeight, 0, 3);
+	for (int z = -levels; z <= levels; ++z)
+	{
+		for (int x = -radius; x <= radius; ++x)
+		{
+			for (int y = -radius; y <= radius; ++y)
+			{
+				if ((x == 0 && y == 0 && z == 0) || (x*x)+(y*y) > (radius*radius))
+				{
+					continue;
+				}
+				const Position p = pos + Position(x,y,z);
+				Tile *t = _save->getTile(p);
+				if (!t)
+				{
+					continue;
+				}
+				targetVoxel = p.toVoxel() + Position(8,8,12 + -t->getTerrainLevel());
+				std::vector<Position> trajectory;
+				if (calculateLineVoxel(originVoxel, targetVoxel, false, &trajectory, unit, unit) == V_EMPTY)
+				{
+					t->setDangerous(true);
 				}
 			}
 		}

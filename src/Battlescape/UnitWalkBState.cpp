@@ -66,6 +66,8 @@ UnitWalkBState::~UnitWalkBState()
 void UnitWalkBState::init()
 {
 	_unit = _action.actor;
+	_walkStartPos = _unit->getPosition();
+	_walkStartTu = _unit->getTimeUnits();
 	_numUnitsSpotted = _unit->getUnitsSpottedThisTurn().size();
 	setNormalWalkSpeed();
 	_pf = _parent->getPathfinding();
@@ -134,6 +136,20 @@ void UnitWalkBState::think()
 
 	auto cancelCurentMove = [&]
 	{
+		// R2: a walk cut short never reaches postPathProcedures, the only place that clears "hiding for the turn"; left set,
+		// the unit's NEXT finished walk of any purpose ends with the about-turn of a retreat
+		if (AiProbe::r2Foe(_unit) && _unit->isHiding())
+		{
+			_unit->setHiding(false);
+		}
+		// R2: a walk refused where it began (no TU, no energy, reserve, door, invalid step) changed nothing; such an abort is
+		// counted like the abort on a unit in the way (the module gives the turn up past its own limit)
+		if (!_abortCounted && AiProbe::r2Foe(_unit)
+			&& _unit->getPosition() == _walkStartPos && _unit->getTimeUnits() == _walkStartTu)
+		{
+			_abortCounted = true;
+			_unit->increaseAIWalkAbortCounter();
+		}
 		if (_fallingWhenStopped && !_falling)
 		{
 			_falling = true;
@@ -244,6 +260,12 @@ void UnitWalkBState::think()
 			{
 				_parent->popState();
 				return;
+			}
+			// R2: the rule below ("we did spot new units ... getCharging() == 0") excepts a charging unit from the stop, but this
+			// return comes first and the rule is never reached
+			if (unitSpotted && AiProbe::r2Foe(_unit) && _unit->getCharging() != 0)
+			{
+				unitSpotted = false;
 			}
 			if (unitSpotted)
 			{
@@ -367,6 +389,19 @@ void UnitWalkBState::think()
 				{
 					return; // don't start walking yet, wait for the ufo door to open
 				}
+				// R2: 4 (no TU for the door) and 5 (the reserve forbids it) mean the door was NOT opened; the enemy's step ends here,
+				// the abort counter guards the AI against asking for the same walk without end
+				if ((door == 4 || door == 5) && AiProbe::r2Foe(_unit))
+				{
+					if (door == 4 && _parent->getPanicHandled())
+					{
+						_action.result = "STR_NOT_ENOUGH_TIME_UNITS";
+					}
+					_unit->increaseAIWalkAbortCounter();
+					_abortCounted = true;
+					AiProbe::walkStop(_unit, "door", destination, dir, (int)_action.getMoveType(), tu, energy, -1);
+					return cancelCurentMove();
+				}
 				if (door == 0)
 				{
 					_parent->getMod()->getSoundByDepth(_parent->getDepth(), Mod::DOOR_OPEN)->play(-1, _parent->getMap()->getSoundAngle(_unit->getPosition())); // normal door
@@ -387,6 +422,7 @@ void UnitWalkBState::think()
 					{
 						_action.clearTU();
 						_unit->increaseAIWalkAbortCounter();
+						_abortCounted = true;
 						AiProbe::walkStop(_unit, "unit", destination, dir, (int)_action.getMoveType(), tu, energy, unitInMyWay->getId(), _parent->getSave());
 						AiProbe::firepointBlocked(_unit, _action, dir);
 						AiProbe::blockedStepStop(_parent->getSave(), _unit, dir);

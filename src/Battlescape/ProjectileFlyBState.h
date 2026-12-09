@@ -68,6 +68,8 @@ public:
 	void setOriginVoxel(const Position& pos);
 	/// Set the boolean flag to angle a blaster bomb towards the floor.
 	void targetFloor();
+	/// The voxel a segment of a guided launch is aimed at before the drift (the planner's route check reads it too).
+	static Position launchTargetVoxel(Position target, bool floor);
 	void projectileHitUnit(Position pos);
 
 };

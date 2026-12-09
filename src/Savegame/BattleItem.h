@@ -178,6 +178,8 @@ public:
 	bool needsAmmoForAction(BattleActionType action) const;
 	/// Get ammo for action.
 	const BattleItem *getAmmoForAction(BattleActionType action) const;
+	/// Can the action be done now, by the executor's own test (enough ammo for one shot)?
+	bool haveAmmoForActionNow(BattleActionType action) const;
 	/// Get ammo for action.
 	BattleItem *getAmmoForAction(BattleActionType action, std::string* message = nullptr, int* spendPerShot = nullptr);
 	/// Spend weapon ammo.

@@ -21,6 +21,9 @@
 #include <algorithm>
 #include <sstream>
 #include "AIModule.h"
+#include <memory>
+#include <set>
+#include <tuple>
 #include "../Savegame/BattleItem.h"
 #include "../Savegame/Node.h"
 #include "../Savegame/SavedBattleGame.h"
@@ -41,6 +44,9 @@
 #include <cmath>
 #include "AiProbe.h"
 #include "KnowledgeArmor.h"
+#include "Projectile.h"
+#include "ProjectileFlyBState.h"
+#include "BattlescapeGame.h"
 
 namespace OpenXcom
 {
@@ -302,7 +308,7 @@ bool AIModule::knownMeleeRange(Position from, BattleUnit *target, int kind, cons
 			Position originVoxel = Position(origin->getPosition().toVoxel())
 				+ Position(8, 8, _unit->getHeight() + _unit->getFloatHeight() - 4 - origin->getTerrainLevel() + meleeOriginVoxelVerticalOffset);
 			Position targetVoxel;
-			if (te->canTargetUnit(&originVoxel, targetTile, &targetVoxel, _unit, false, target))
+			if (te->canTargetUnit(&originVoxel, targetTile, &targetVoxel, _unit, false, target, foeFix()))
 			{
 				return true;
 			}
@@ -576,6 +582,10 @@ void AIModule::setTargetFaction(UnitFaction f)
  */
 void AIModule::reset()
 {
+	if (foeFix())
+	{
+		return reset_r2();
+	}
 	// these variables are not saved in save() and also not initiated in think()
 	_escapeTUs = 0;
 	_ambushTUs = 0;
@@ -635,6 +645,10 @@ void AIModule::save(YAML::YamlNodeWriter writer) const
  */
 void AIModule::dont_think(BattleAction *action)
 {
+	if (foeFix())
+	{
+		return dont_think_r2(action);
+	}
 	_melee = false;
 	action->weapon = _unit->getUtilityWeapon(BT_MELEE);
 
@@ -950,6 +964,10 @@ bool AIModule::medikit_think(BattleMediKitType healOrStim)
  */
 void AIModule::think(BattleAction *action)
 {
+	if (foeFix())
+	{
+		return think_r2(action);
+	}
 	// Workaround: AI freeze
 	if (_walkAbortCounter > 200)
 	{
@@ -1900,6 +1918,10 @@ bool AIModule::getWasHitBy(int attacker) const
  */
 void AIModule::setupPatrol()
 {
+	if (foeFix())
+	{
+		return setupPatrol_r2();
+	}
 	_patrolAction.clearTU();
 	_prClass.clear();
 	if (_toNode != 0 && _unit->getPosition() == _toNode->getPosition())
@@ -2169,6 +2191,10 @@ void AIModule::setupPatrol()
  */
 void AIModule::setupAmbush()
 {
+	if (foeFix())
+	{
+		return setupAmbush_r2();
+	}
 	_ambushAction.type = BA_RETHINK;
 	int bestScore = 0;
 	_ambushTUs = 0;
@@ -2252,10 +2278,10 @@ void AIModule::setupAmbush()
 				// AI2-G HYPO_LOS (bench diagnostics): the same two checks as D1 answers them, for the line only
 				AiProbe::HypoOld old;
 				Position oldTarget;
-				AiProbe::hypoAmbushNode(pos, !_save->getTileEngine()->canTargetUnit(&origin, tile, &oldTarget, _aggroTarget, false, _unit)
+				AiProbe::hypoAmbushNode(pos, !_save->getTileEngine()->canTargetUnit(&origin, tile, &oldTarget, _aggroTarget, false, _unit, foeFix())
 					&& !getSpottingUnits(pos));
 			}
-			if (!_save->getTileEngine()->canTargetUnit(&origin, tile, &target, _aggroTarget, false, _unit) && !getSpottingUnits(pos))
+			if (!_save->getTileEngine()->canTargetUnit(&origin, tile, &target, _aggroTarget, false, _unit, foeFix()) && !getSpottingUnits(pos))
 			{
 				AiProbe::ambushNode(2);
 				const int reach = reachCostAt(pos);
@@ -2388,7 +2414,7 @@ void AIModule::setupAmbush()
 				Tile *tile = _save->getTile(currentPos);
 				Position target;
 				// do a virtual fire calculation
-				if (_save->getTileEngine()->canTargetUnit(&origin, tile, &target, _unit, false, _aggroTarget))
+				if (_save->getTileEngine()->canTargetUnit(&origin, tile, &target, _unit, false, _aggroTarget, foeFix()))
 				{
 					// if we can virtually fire at the hypothetical target, we know which way to face.
 					_ambushAction.finalFacing = _save->getTileEngine()->getDirectionTo(_ambushAction.target, currentPos);
@@ -2419,6 +2445,10 @@ void AIModule::setupAmbush()
  */
 void AIModule::setupAttack()
 {
+	if (foeFix())
+	{
+		return setupAttack_r2();
+	}
 	_attackAction.type = BA_RETHINK;
 	_psiAction.type = BA_NONE;
 	_evalChosen = false;
@@ -2590,6 +2620,10 @@ void AIModule::setupAttack()
  */
 void AIModule::setupEscape()
 {
+	if (foeFix())
+	{
+		return setupEscape_r2();
+	}
 	AiProbe::escapeBegin(_unit);
 	AiProbe::hypoBegin(_unit, "escape", _spottingEnemies);
 	int unitsSpottingMe = getSpottingUnits(_unit->getPosition());
@@ -2939,6 +2973,10 @@ int AIModule::countKnownTargets() const
  */
 int AIModule::getSpottingUnits(const Position& pos) const
 {
+	if (foeFix())
+	{
+		return getSpottingUnits_r2(pos);
+	}
 	// if we don't actually occupy the position being checked, we need to do a virtual LOF check.
 	bool checking = pos != _unit->getPosition();
 	int tally = 0;
@@ -2959,7 +2997,7 @@ int AIModule::getSpottingUnits(const Position& pos) const
 			AiProbe::escapeTarget(); // the escape audit counts the traces (OXCE_AI_ESCAPEPROF)
 			if (checking)
 			{
-				if (_save->getTileEngine()->canTargetUnit(&originVoxel, _save->getTile(pos), &targetVoxel, bu, false, _unit))
+				if (_save->getTileEngine()->canTargetUnit(&originVoxel, _save->getTile(pos), &targetVoxel, bu, false, _unit, foeFix()))
 				{
 					tally++;
 				}
@@ -2983,6 +3021,10 @@ int AIModule::getSpottingUnits(const Position& pos) const
  */
 int AIModule::selectNearestTarget(bool escape)
 {
+	if (foeFix())
+	{
+		return selectNearestTarget_r2(escape);
+	}
 	int tally = 0;
 	_closestDist= 100;
 	_aggroTarget = 0;
@@ -3050,6 +3092,10 @@ int AIModule::selectNearestTarget(bool escape)
  */
 int AIModule::fairNearestMode(BattleUnit *bu, bool escape, const char *cons, int &state, Position &mem, int &dir, int &oldPass) const
 {
+	if (foeFix())
+	{
+		return fairNearestMode_r2(bu, escape, cons, state, mem, dir, oldPass);
+	}
 	if (!AiProbe::fairKnowledge() || bu->getFaction() == _unit->getFaction())
 	{
 		return 1;
@@ -3198,6 +3244,10 @@ bool AIModule::selectRandomTarget()
  */
 bool AIModule::selectPointNearTarget(BattleUnit *target, int maxTUs)
 {
+	if (foeFix())
+	{
+		return selectPointNearTarget_r2(target, maxTUs);
+	}
 	Position kp;
 	int kdir = 0;
 	const int kind = knownPlace(target, "melee", kp, kdir);
@@ -3270,6 +3320,10 @@ bool AIModule::selectPointNearTarget(BattleUnit *target, int maxTUs)
  */
 bool AIModule::selectPointNearTargetLeeroy(BattleUnit *target, bool canRun)
 {
+	if (foeFix())
+	{
+		return selectPointNearTargetLeeroy_r2(target, canRun);
+	}
 	Position kp;
 	int kdir = 0;
 	const int kind = knownPlace(target, "melee", kp, kdir);
@@ -3317,6 +3371,10 @@ bool AIModule::selectPointNearTargetLeeroy(BattleUnit *target, bool canRun)
  */
 bool AIModule::selectSpottedUnitForSniper()
 {
+	if (foeFix())
+	{
+		return selectSpottedUnitForSniper_r2();
+	}
 	_aggroTarget = 0;
 
 	// Create a list of spotted targets and the type of attack we'd like to use on each
@@ -3411,6 +3469,10 @@ bool AIModule::selectSpottedUnitForSniper()
  */
 int AIModule::scoreFiringMode(BattleAction *action, BattleUnit *target, bool checkLOF)
 {
+	if (foeFix())
+	{
+		return scoreFiringMode_r2(action, target, checkLOF);
+	}
 	// Sanity check first, if the passed action has no type or weapon, return 0.
 	if (!action->type || !action->weapon)
 	{
@@ -3494,7 +3556,7 @@ int AIModule::scoreFiringMode(BattleAction *action, BattleUnit *target, bool che
 		else
 		{
 			AiProbe::HypoTag hypoTag("sniper"); // AI2-G: a real target on its own tile - the call must keep D1 semantics
-			if (!_save->getTileEngine()->canTargetUnit(&origin, target->getTile(), &targetPosition, _unit, false, target))
+			if (!_save->getTileEngine()->canTargetUnit(&origin, target->getTile(), &targetPosition, _unit, false, target, foeFix()))
 			{
 				return 0;
 			}
@@ -3515,6 +3577,10 @@ int AIModule::scoreFiringMode(BattleAction *action, BattleUnit *target, bool che
  */
 double AIModule::fireModeEffect(BattleAction *action, BattleUnit *target, const char *&why)
 {
+	if (foeFix())
+	{
+		return fireModeEffect_r2(action, target, why);
+	}
 	why = "";
 	if (action->type != BA_AIMEDSHOT && action->type != BA_SNAPSHOT && action->type != BA_AUTOSHOT)
 	{
@@ -3685,6 +3751,10 @@ double AIModule::fireModeEffect(BattleAction *action, BattleUnit *target, const 
  */
 void AIModule::evaluateAIMode()
 {
+	if (foeFix())
+	{
+		return evaluateAIMode_r2();
+	}
 	if ((_unit->getCharging() && _attackAction.type != BA_RETHINK))
 	{
 		_AIMode = AI_COMBAT;
@@ -4022,6 +4092,10 @@ void AIModule::tacticalMode()
  */
 bool AIModule::findFirePoint()
 {
+	if (foeFix())
+	{
+		return findFirePoint_r2();
+	}
 	if (!selectClosestKnownEnemy())
 		return false;
 	// AI2-H FAIR KNOWLEDGE: the whole search (lines to the target, its view sector, the distance, the final facing) runs with
@@ -4188,7 +4262,7 @@ bool AIModule::findFirePoint()
 			// 4 because -2 is eyes and 2 below that is the rifle (or at least that's my understanding)
 			Position(8,8, _unit->getHeight() + _unit->getFloatHeight() - tile->getTerrainLevel() - 4);
 
-		if (_save->getTileEngine()->canTargetUnit(&origin, _aggroTarget->getTile(), &target, _unit, false, fkUnit))
+		if (_save->getTileEngine()->canTargetUnit(&origin, _aggroTarget->getTile(), &target, _unit, false, fkUnit, foeFix()))
 		{
 			// BEST_CELL REACHCOST (bench): scored by findReachable's cost first; a cell that cannot beat the best so far
 			// needs no path search (it would not be taken whatever the path)
@@ -4466,7 +4540,7 @@ int AIModule::firePointScoreAt(Pathfinding *pf, const Position &pos, const CellC
 	}
 	Position origin = pos.toVoxel() + Position(8,8, _unit->getHeight() + _unit->getFloatHeight() - tile->getTerrainLevel() - 4);
 	Position target;
-	if (!_save->getTileEngine()->canTargetUnit(&origin, _aggroTarget->getTile(), &target, _unit, false, c.fkUnit))
+	if (!_save->getTileEngine()->canTargetUnit(&origin, _aggroTarget->getTile(), &target, _unit, false, c.fkUnit, foeFix()))
 		return INT_MIN;
 	if (c.ko2)
 	{
@@ -4499,7 +4573,7 @@ int AIModule::ambushScoreAt(Pathfinding *pf, const Position &pos, const CellCtx 
 		return INT_MIN;
 	Position origin = c.origin;
 	Position target;
-	if (_save->getTileEngine()->canTargetUnit(&origin, tile, &target, _aggroTarget, false, _unit) || getSpottingUnits(pos))
+	if (_save->getTileEngine()->canTargetUnit(&origin, tile, &target, _aggroTarget, false, _unit, foeFix()) || getSpottingUnits(pos))
 		return INT_MIN;
 	if (c.ko2)
 	{
@@ -4660,6 +4734,10 @@ void AIModule::cellShadow(AiProbe::CellStat &s, const std::vector<std::pair<int,
  */
 int AIModule::explosiveEfficacy(Position targetPos, BattleUnit *attackingUnit, int radius, int diff, bool grenade) const
 {
+	if (foeFix())
+	{
+		return explosiveEfficacy_r2(targetPos, attackingUnit, radius, diff, grenade);
+	}
 	Tile *targetTile = _save->getTile(targetPos);
 	// AI2-B2: the terms of this call, read only
 	const bool probe = AiProbe::blastProbe();
@@ -4895,6 +4973,10 @@ int AIModule::explosiveEfficacy(Position targetPos, BattleUnit *attackingUnit, i
  */
 void AIModule::meleeAction()
 {
+	if (foeFix())
+	{
+		return meleeAction_r2();
+	}
 	BattleActionCost attackCost(BA_HIT, _unit, _unit->getUtilityWeapon(BT_MELEE));
 	if (!attackCost.haveTU())
 	{
@@ -4981,6 +5063,10 @@ bool leeroyHitUnaffordable(BattleUnit *unit, BattleAction &attack)
  */
 int AIModule::meleeActionLeeroy(bool canRun)
 {
+	if (foeFix())
+	{
+		return meleeActionLeeroy_r2(canRun);
+	}
 	int rejected = 0;
 	if (_aggroTarget != 0 && !_aggroTarget->isOut())
 	{
@@ -5048,6 +5134,10 @@ int AIModule::meleeActionLeeroy(bool canRun)
  */
 void AIModule::wayPointAction()
 {
+	if (foeFix())
+	{
+		return wayPointAction_r2();
+	}
 	BattleActionCost attackCost(BA_LAUNCH, _unit, _attackAction.weapon);
 	if (!attackCost.haveTU())
 	{
@@ -5195,6 +5285,10 @@ bool AIModule::sniperAction()
  */
 void AIModule::projectileAction()
 {
+	if (foeFix())
+	{
+		return projectileAction_r2();
+	}
 	_attackAction.target = knownPos(_aggroTarget, "shot");
 	auto testEffect = [&](BattleActionCost& cost)
 	{
@@ -5563,6 +5657,10 @@ bool AIModule::evalFireAction()
 
 void AIModule::extendedFireModeChoice(BattleActionCost& costAuto, BattleActionCost& costSnap, BattleActionCost& costAimed, BattleActionCost& costThrow, bool checkLOF)
 {
+	if (foeFix())
+	{
+		return extendedFireModeChoice_r2(costAuto, costSnap, costAimed, costThrow, checkLOF);
+	}
 	std::vector<BattleActionType> attackOptions = { };
 	if (costAimed.haveTU())
 	{
@@ -5730,6 +5828,10 @@ void AIModule::extendedFireModeChoice(BattleActionCost& costAuto, BattleActionCo
  */
 void AIModule::grenadeAction()
 {
+	if (foeFix())
+	{
+		return grenadeAction_r2();
+	}
 	// do we have a grenade on our belt?
 	BattleItem *grenade = _unit->getGrenadeFromBelt(_save);
 	BattleAction action;
@@ -6047,6 +6149,10 @@ bool AIModule::ffLineRisk(Position target) const
  */
 bool AIModule::psiAction()
 {
+	if (foeFix())
+	{
+		return psiAction_r2();
+	}
 	BattleItem *item = _unit->getUtilityWeapon(BT_PSIAMP);
 	if (!item)
 	{
@@ -6263,6 +6369,10 @@ bool AIModule::psiAction()
  */
 void AIModule::meleeAttack()
 {
+	if (foeFix())
+	{
+		return meleeAttack_r2();
+	}
 	Position kp;
 	int kdir = 0;
 	const Position at = knownPlace(_aggroTarget, "melee", kp, kdir) == 1 ? kp : _aggroTarget->getPosition();
@@ -6378,6 +6488,10 @@ BattleActionType AIModule::getReserveMode()
  */
 void AIModule::selectMeleeOrRanged()
 {
+	if (foeFix())
+	{
+		return selectMeleeOrRanged_r2();
+	}
 	BattleItem *range = _attackAction.weapon;
 	BattleItem *melee = _unit->getUtilityWeapon(BT_MELEE);
 
@@ -6437,6 +6551,10 @@ void AIModule::selectMeleeOrRanged()
  */
 bool AIModule::getNodeOfBestEfficacy(BattleAction *action, int radius)
 {
+	if (foeFix())
+	{
+		return getNodeOfBestEfficacy_r2(action, radius);
+	}
 	int bestScore = 2;
 	Position originVoxel = _save->getTileEngine()->getSightOriginVoxel(_unit);
 	Position targetVoxel;
@@ -6505,6 +6623,10 @@ BattleUnit* AIModule::getTarget()
 
 void AIModule::freePatrolTarget()
 {
+	if (foeFix())
+	{
+		return freePatrolTarget_r2();
+	}
 	if (_toNode)
 	{
 		_toNode->freeNode();
@@ -6540,6 +6662,10 @@ int AIModule::sniperAoeMode()
  */
 bool AIModule::sniperAoeEfficacyReject(const BattleAction &chosen, BattleUnit *target)
 {
+	if (foeFix())
+	{
+		return sniperAoeEfficacyReject_r2(chosen, target);
+	}
 	const int mode = sniperAoeMode();
 	if (mode < 1 || !target || !chosen.weapon)
 	{
@@ -7246,5 +7372,9 @@ bool AIModule::zeroEffectReject(const char *site, BattleActionType type, BattleI
 	}
 	return reject;
 }
+
+
+// R2 (the BetterAI row "Honest and stronger enemy"): the enemy's AI of the tested line
+#include "AIModuleR2.inc"
 
 }

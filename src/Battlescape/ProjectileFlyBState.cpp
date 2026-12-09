@@ -89,6 +89,25 @@ void ProjectileFlyBState::init()
 		return;
 	}
 
+	// R2: the AI's grenade preparation (prime + 4 TU to draw it) is charged here, when the throw really starts, not in
+	// think(); it is checked together with the throw and not charged for a throw that never began (AiProbe::primeSet - think_r2 only)
+	RuleItemUseCost prepCost;
+	bool prepDue = false;
+	if (_range == 0 && _action.type == BA_THROW && AiProbe::primeTake(_action.actor->getId(), weapon))
+	{
+		prepCost = _action.actor->getActionTUs(BA_PRIME, weapon);
+		prepCost.Time += 4;
+		prepDue = true;
+		BattleActionCost total(_action.actor);
+		total += prepCost;
+		total += _action;
+		if (!total.haveTU(&_action.result))
+		{
+			_parent->popState();
+			return;
+		}
+	}
+
 	//test TU only on first lunch waypoint or normal shoot
 	if (_range == 0 && !_action.haveTU(&_action.result))
 	{
@@ -97,6 +116,11 @@ void ProjectileFlyBState::init()
 	}
 
 	_unit = _action.actor;
+	// step 5 G2 (L2S5), R2: the enemy unit's throw begins at this cell (before the -24 shift below)
+	if (_action.type == BA_THROW && _unit->getAIModule() && AiProbe::r2Foe(_unit))
+	{
+		_unit->getAIModule()->throwStart(_action.target);
+	}
 
 	bool reactionShoot = _unit->getFaction() != _parent->getSave()->getSide();
 	if (_action.type != BA_THROW)
@@ -154,6 +178,10 @@ void ProjectileFlyBState::init()
 	case BA_THROW:
 		if (!validThrowRange(&_action, _parent->getTileEngine()->getOriginVoxel(_action, 0), _parent->getSave()->getTile(_action.target), _parent->getSave()->getDepth()))
 		{
+			if (_unit->getAIModule() && AiProbe::r2Foe(_unit))
+			{
+				_unit->getAIModule()->throwFailed(); // step 5 G2 (L2S5)
+			}
 			// out of range
 			_action.result = "STR_OUT_OF_RANGE";
 			_parent->popState();
@@ -410,6 +438,10 @@ void ProjectileFlyBState::init()
 		}
 
 		if (_range == 0) _action.spendTU();
+		if (prepDue)
+		{
+			_unit->spendCost(prepCost);
+		}
 		_parent->getMap()->setCursorType(CT_NONE);
 		_parent->getMap()->getCamera()->stopMouseScrolling();
 		_parent->getMap()->disableObstacles();
@@ -529,6 +561,10 @@ bool ProjectileFlyBState::createNewProjectile()
 			delete projectile;
 			_parent->getMap()->setProjectile(0);
 			_action.result = "STR_UNABLE_TO_THROW_HERE";
+			if (_unit->getAIModule() && AiProbe::r2Foe(_unit))
+			{
+				_unit->getAIModule()->throwFailed(); // step 5 G2 (L2S5)
+			}
 			_action.clearTU();
 			_parent->popState();
 			return false;
@@ -1029,6 +1065,20 @@ void ProjectileFlyBState::setOriginVoxel(const Position& pos)
 void ProjectileFlyBState::targetFloor()
 {
 	_targetFloor = true;
+}
+
+/**
+ * The voxel a segment of a guided launch is aimed at, before the drift.
+ * @param target The waypoint's tile.
+ * @param floor Two waypoints on one tile: aim at the floor.
+ */
+Position ProjectileFlyBState::launchTargetVoxel(Position target, bool floor)
+{
+	Position voxel = target.toVoxel() + TileEngine::voxelTileCenter;
+	// launched missiles with two waypoints placed on the same tile: target the floor;
+	// otherwise they go slightly higher than the middle.
+	voxel.z += floor ? -10 : 4;
+	return voxel;
 }
 
 void ProjectileFlyBState::projectileHitUnit(Position pos)

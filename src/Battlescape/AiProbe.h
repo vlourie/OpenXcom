@@ -273,6 +273,14 @@ bool counterFix();
 bool counterCheck(SavedBattleGame *save, const BattleUnit *unit, int counter);
 /// handleAI raised the counter for this unit's decision.
 void counterOwn(SavedBattleGame *save, const BattleUnit *unit, int counter);
+/// think() notes the grenade preparation (prime and draw) owed by this unit for this item (R2).
+void primeSet(int unitId, const void *item);
+/// The throw of this very item by this very unit starts - true once, the note is cleared.
+bool primeTake(int unitId, const void *item);
+/// R2: the BetterAI row "Honest and stronger enemy" (Options::oxceBetterAiFoe; on the bench OXCE_AI_FOE_R2=1), read once.
+bool foeR2();
+/// R2 is on and the unit is hostile: the unit plays the enemy of the tested line.
+bool r2Foe(const BattleUnit *unit);
 /// P0-D SECOND_PASS (clean2: always in the bench): handleAI left `left` and selected `selected` - does the AI's second pass
 /// begin? On the bot's turn when the selection came round to where the turn's traversal began (the new unit is not further
 /// on from the start than the left one): the player's soldiers keep their campaign ids in the base's order, so the upstream
@@ -583,6 +591,9 @@ struct HypoOld
 /// enemy it does not see now at the place its side last honestly saw it, BattleUnit::updateHonestKnownPosition; a known enemy its side never
 /// saw has no place). The hostile side under the cheat keeps the current place of player units. 0 in a release build.
 int fairKnowledge();
+/// The honest-knowledge rule (fairPlace, fairState, the memory write gate, the AI's own checks) holds for the hostile side
+/// under R2 and for any side under the bench flag; the bot and civilians keep the current place otherwise.
+bool fairFor(int side);
 /// AI2-H5 MELEE FIREPOINT APPROACH (bench flag OXCE_AI_MELEE_FIREPOINT_APPROACH, read once; 0 - baseline, 1 - in findFirePoint a
 /// unit whose only usable attack is a melee blow treats the target as out of attack range until the blow can be made). 0 in a release build.
 bool meleeFirepointApproach();

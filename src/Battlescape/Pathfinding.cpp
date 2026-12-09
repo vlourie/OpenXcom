@@ -223,6 +223,7 @@ void Pathfinding::calculate(BattleUnit *unit, Position endPosition, BattleAction
 	_path.clear();
 	_expanded = 0;
 	_unit = unit;
+	_atDestination = false;
 	_teleportDestination.reset();
 
 	const auto finalPosition = tryCalculateFinalPosition(endPosition, unit, bam, missileTarget);
@@ -231,6 +232,8 @@ void Pathfinding::calculate(BattleUnit *unit, Position endPosition, BattleAction
 
 	endPosition = *finalPosition;
 	Position startPosition = unit->getPosition();
+	// "the unit already stands there" is told apart from "no path" (both leave the path empty)
+	_atDestination = missileTarget == 0 && startPosition == endPosition;
 
 	// Strafing move allowed only to adjacent squares on same z. "Same z" rule mainly to simplify walking render.
 	_strafeMove = bam == BAM_STRAFE && (startPosition.z == endPosition.z) &&
@@ -258,12 +261,21 @@ void Pathfinding::calculate(BattleUnit *unit, Position endPosition, BattleAction
 	// a banned first step (REPEATED_BLOCKED_STEP_V1, bench): the straight path is refused and A* goes round it
 	if (bresenhamPath(startPosition, endPosition, bam, missileTarget, sneak) && (_bannedFirst.empty() || _path.empty() || !bannedFirst(_path.front())))
 	{
-		std::reverse(_path.begin(), _path.end()); //paths are stored in reverse order
-		if (asked)
+		// R2: the direct route obeys the asked limit as A* does; refused, it leaves the answer to A*
+		// only where the caller asked for a limit of its own (below the default 1000): the player's click, the panic walk and
+		// the AI executor ask with the default and keep the direct route as before
+		const bool overLimit = AiProbe::r2Foe(unit) && bam != BAM_MISSILE && maxTUCost >= 0 && maxTUCost < 1000
+			&& _totalTUCost.time > maxTUCost;
+		if (!overLimit)
 		{
-			asked->algo = 1;
+			std::reverse(_path.begin(), _path.end()); //paths are stored in reverse order
+			if (asked)
+			{
+				asked->algo = 1;
+			}
+			return;
 		}
-		return;
+		abortPath();
 	}
 	else
 	{
@@ -389,7 +401,7 @@ bool Pathfinding::aStarPath(Position startPosition, Position endPosition, Battle
 			// U1 A* TOTAL TU COST (clean1: always in the bench): _totalTUCost holds the last neighbour the loop below tried,
 			// not this path; the terminal node's cost is the path's (every node on its chain was closed when it connected the
 			// next one)
-			if (AiProbe::astarCostFix())
+			if (AiProbe::astarCostFix() || AiProbe::r2Foe(_unit))
 			{
 				_totalTUCost = currentNode->getTUCost(missile);
 			}
@@ -410,6 +422,10 @@ bool Pathfinding::aStarPath(Position startPosition, Position endPosition, Battle
 			PathfindingNode *nextNode = getNode(nextPos);
 			if (nextNode->isChecked()) // Our algorithm means this node is already at minimum cost.
 				continue;
+			if (AiProbe::r2Foe(_unit) && !pathCostFits(currentNode->getTUCost(missile), r.cost, r.penalty)) // R2: no wrap-around
+			{
+				continue;
+			}
 			_totalTUCost = currentNode->getTUCost(missile) + r.cost + r.penalty;
 			// If this node is unvisited or has only been visited from inferior paths...
 			if ((!nextNode->inOpenSet() || nextNode->getTUCost(missile).time > _totalTUCost.time) && _totalTUCost.time <= maxTUCost)
@@ -1127,6 +1143,7 @@ void Pathfinding::settleWitness(BattleUnit *unit)
 	_path.clear();
 	_expanded = 0;
 	_unit = unit;
+	_atDestination = false;
 	_teleportDestination.reset();
 	_strafeMove = false;
 }
@@ -1136,9 +1153,18 @@ void Pathfinding::settleWitness(BattleUnit *unit)
  */
 void Pathfinding::abortPath()
 {
+	_atDestination = false;
 	_totalTUCost = {};
 	_path.clear();
 	_teleportDestination.reset();
+}
+
+/**
+ * The last calculate() was asked for the tile the unit stands on (an empty path that is not a refusal).
+ */
+bool Pathfinding::atDestination() const
+{
+	return _atDestination;
 }
 
 /**
@@ -1581,7 +1607,8 @@ bool Pathfinding::validateUpDown(const BattleUnit *bu, const Position& startPosi
 	}
 	else
 	{
-		if (bu->getMovementType() == MT_FLY || startTile->hasLadder())
+		// R2: the enemy's guided missile flies whatever its shooter walks on - its vertical step needs the open floor only
+		if ((missile && AiProbe::r2Foe(bu)) || bu->getMovementType() == MT_FLY || startTile->hasLadder())
 		{
 			if ((direction == DIR_UP && destinationTile->hasNoFloor(_save)) // flying up only possible when there is no roof
 				|| (direction == DIR_DOWN && startTile->hasNoFloor(_save)) // falling down only possible when there is no floor
@@ -1891,6 +1918,10 @@ bool Pathfinding::bresenhamPath(Position origin, Position target, BattleActionMo
 			}
 			if (missileTarget == 0 && r.cost.time != INVALID_MOVE_COST)
 			{
+				if (AiProbe::r2Foe(_unit) && !pathCostFits(_totalTUCost, r.cost, r.penalty))
+				{
+					return false; // R2: the sum would wrap round; the direct route is refused, A* answers
+				}
 				lastTUCost = tuCost;
 				_totalTUCost = _totalTUCost + r.cost + r.penalty;
 			}
@@ -1927,11 +1958,20 @@ bool Pathfinding::bresenhamPath(Position origin, Position target, BattleActionMo
  */
 std::vector<int> Pathfinding::findReachable(const BattleUnit *unit, const BattleActionCost &cost)
 {
+	return findReachable(unit, cost, BAM_NORMAL);
+}
+
+/**
+ * L3: findReachable with the steps costed in the given movement type (an AI escape by running); BAM_NORMAL - as before.
+ */
+std::vector<int> Pathfinding::findReachable(const BattleUnit *unit, const BattleActionCost &cost, BattleActionMove bam)
+{
 	// the pathfinding profile (OXCE_AI_PATHPROF, bench builds only): the ask, its answer's fingerprint and its time
 	const bool asked = AiProbe::pathProf();
 	const auto t0 = asked ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
 	const void *site = asked ? __builtin_return_address(0) : nullptr;
 	const Position start = unit->getPosition();
+	const bool r2 = AiProbe::r2Foe(unit);
 	int tuMax = unit->getTimeUnits() - cost.Time;
 	int energyMax = unit->getEnergy() - cost.Energy;
 
@@ -1954,9 +1994,13 @@ std::vector<int> Pathfinding::findReachable(const BattleUnit *unit, const Battle
 		// Try all reachable neighbours.
 		for (int direction = 0; direction < 10; direction++)
 		{
-			PathfindingStep r = getTUCost(currentPos, direction, unit, 0, BAM_NORMAL);
+			PathfindingStep r = getTUCost(currentPos, direction, unit, 0, bam);
 			if (r.cost.time == INVALID_MOVE_COST) // Skip unreachable / blocked
 				continue;
+			if (r2 && !pathCostFits(currentNode->getTUCost(false), r.cost, r.penalty)) // R2: no wrap-around
+			{
+				continue;
+			}
 			PathfindingCost totalTuCost = currentNode->getTUCost(false) + r.cost + r.penalty;
 			if (!(totalTuCost <= costMax)) // Run out of TUs/Energy
 				continue;
@@ -1973,7 +2017,16 @@ std::vector<int> Pathfinding::findReachable(const BattleUnit *unit, const Battle
 		currentNode->setChecked();
 		reachable.push_back(currentNode);
 	}
-	std::sort(reachable.begin(), reachable.end(), MinNodeCosts());
+	// a full order (time, energy, tile index); MinNodeCosts is not a strict weak order and std::sort with it
+	// leaves the nodes in an order the standard does not define
+	if (r2)
+	{
+		std::sort(reachable.begin(), reachable.end(), MinNodeCostsTotal());
+	}
+	else
+	{
+		std::sort(reachable.begin(), reachable.end(), MinNodeCosts());
+	}
 	std::vector<int> tiles;
 	tiles.reserve(reachable.size());
 	for (auto* pn : reachable)

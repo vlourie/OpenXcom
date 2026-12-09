@@ -459,6 +459,7 @@ OPT int oxceHdTrunkArmor;
 OPT bool oxceBetterAi;
 OPT bool oxceBetterAiFixes;
 OPT bool oxceBetterAiAi3;
+OPT bool oxceBetterAiFoe;
 
 // OXCE hidden, but moddable via fixedUserOptions and/or recommendedUserOptions
 OPT int oxceStartUpTextMode;

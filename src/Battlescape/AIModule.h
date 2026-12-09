@@ -94,11 +94,14 @@ private:
 	BattleUnit *_aggroTarget;
 	int _knownEnemies, _visibleEnemies, _spottingEnemies;
 	int _escapeTUs, _ambushTUs;
+	int _escapeEnergy = 0; // 077 (stand): energy of the chosen escape path, as the walk pays it
 	int _walkAbortCounter;
 	bool _weaponPickedUp;
 	bool _rifle, _melee, _blaster, _grenade;
 	bool _traceAI, _didPsi;
 	int _AIMode, _intelligence, _closestDist;
+	/// L4 (063): the targets selectNearestTarget passes over while projectileOtherTargets looks for one to shoot; null - none.
+	const std::vector<BattleUnit*> *_nearestSkip = nullptr;
 	Node *_fromNode, *_toNode;
 	bool _foundBaseModuleToDestroy;
 	std::vector<int> _reachable, _reachableWithAttack, _wasHitBy;
@@ -129,6 +132,8 @@ private:
 	/// AI3-FF (bench, OXCE_AI_FF_RISK): units of the target faction the last explosiveEfficacy counted (written always, read
 	/// only with the flag); the throw grenadeAction found and left for ffThrowOrShot (bit 2); the decision ff.trade was noted in.
 	mutable int _ffEnemies = 0;
+	/// The laid route of _attackAction walked as the execution will fly it before the drift.
+	bool launchRouteCheck();
 	mutable int _ffNoteRec = -1, _ffSecRec = -1;
 	bool _ffThrow = false, _ffThrowNode = false;
 	int _ffThrowEnemies = 0;
@@ -145,6 +150,21 @@ private:
 	int _patrolRetry = 0;
 	/// AI3-IMM (bench): the think after an immobile unit's walk dropped - 1 asked for it (BA_RETHINK), 2 this think is it.
 	int _immRetry = 0;
+	/// Step 1 E1 (L2S1): the patrol node the unit came from to _fromNode - an enemy guard does not go back there at once.
+	Node *_prevNode = nullptr;
+	/// Step 1 A6 (L2S1): the unit-turn of the enemy's free "find fire point" walks and how many it had.
+	int _freeWalkTurn = -1, _freeWalks = 0;
+	/// Step 3 B1 (L2S3): the enemy unit's turns in a row in ambush with no contact, and the unit-turn last counted. Not saved: a
+	/// loaded battle counts again from 0.
+	int _ambushQuiet = 0, _ambushQuietTurn = -1;
+	/// Step 3 B1 / B2 (L2S3): quiet ambush turns kept before the mode is evaluated again; ambush nodes tried for a facing.
+	static constexpr int AMBUSH_QUIET_MAX = 2;
+	static constexpr int AMBUSH_CANDS = 6;
+	/// Step 5 G2 (L2S5): the throw the executor began last (the unit's tile, the planned cell, the unit-turn) and the throws it
+	/// refused this unit-turn (tile, cell). Unsaved, not in probeHash.
+	Position _thrFrom, _thrAt;
+	int _thrTurn = -1, _thrFailTurn = -1;
+	std::vector<std::pair<Position, Position> > _thrFails;
 	/// AI3-RETRY (bench, OXCE_AI_FAILED_RETRY): an action handleAI handed on (walk or attack) and the unit's state when it was
 	/// decided; a ban is such an action after which the state did not change (it was not carried out), with why: p no path,
 	/// s the walk stopped at once, a the attack did nothing. Kept for one unit-turn. The reserve and running the think chose
@@ -219,7 +239,34 @@ private:
 	const char *patrolReuseWho(const BattleUnit *other) const;
 	/// _reachableWithAttack for this attack, and what it left for the walk.
 	void reachableWithAttack(const BattleActionCost &cost);
+	/// L2: _reachableWithAttack for a firearm - the tiles that leave the whole cost of at least one usable mode.
+	void reachableWithFirearm(BattleItem *weapon);
+	/// L4: the nearest target has no shot - the next visible ones in the same order, the first one with a shot.
+	void projectileOtherTargets();
 	int unitTurn() const;
+	/// Step 1 (stand, L2S1): the fixes of step 1 are the enemy side's only - the bot and civilians stay as they were.
+	bool foeFix() const;
+	/// Step 1 A6 (L2S1): may this "find fire point" walk be free (not counted as an action)? The enemy's once a unit-turn.
+	bool freeFireWalk(int number);
+	/// Step 2 A1 (L2S2): the attack setupAttack planned is a shot (or blow) at a soldier, paid for now with the turn to the
+	/// target and ammo now - reads only what setupAttack left.
+	bool shotReady() const;
+	/// Step 3 B3 (L2S3): the ambusher staying on its tile turns to the ambush's facing if the snapshot stays affordable (BA_TURN).
+	void ambushTurn(BattleAction *action);
+	/// Step 3 B2 (L2S3): setupAmbush's facing walk for a node and the target's path to it (reversed): the facing, -1 if no line.
+	int ambushFacing(Position at, std::vector<int> path);
+	/// Step 4 (L2S4): 1 - the unit's attacks are melee blows only, 2 - its weapon in hand is a firearm of range 3 at most, 0 - other.
+	int closeOnly() const;
+	/// Step 4 D1/D3 (L2S4): the walk toward the target as far as this turn goes (_attackAction = BA_WALK); false - none.
+	bool approachWalk(BattleUnit *target, int close);
+	/// Step 4 fairness (L2S4b, R-970): may the unit stand on the cell, by what its side knows (approachWalk's candidate tiles).
+	bool approachCell(Position position) const;
+	/// Step 5 G2 (L2S5): did the executor refuse a throw at this cell from the unit's tile this unit-turn.
+	bool throwFailedHere(Position at) const;
+	/// Step 2 N2/A3 (L2S2): how far (voxels) viewer sees target on a tile of this shade - TileEngine::visible's range
+	/// (getVisibleDistanceMaxHelper): the dark/day range of the viewer's armor against the target's camouflage, fire cancels it,
+	/// the global cap, a quarter tile more. No line, no smoke.
+	int sightVoxels(const BattleUnit *viewer, const BattleUnit *target, int shade) const;
 	/// Marks the patrol's walk in action and drops it if the patrol is spent here (both think and dont_think end in it);
 	/// with retry the first drop thinks once more, as the empty walk it replaces was followed by a think.
 	void endPatrolIfSpent(BattleAction *action, bool retry);
@@ -235,6 +282,12 @@ private:
 	void dont_think(BattleAction *action);
 public:
 	bool medikit_think(BattleMediKitType healOrStim);
+	/// H10 (L2M1): the BA_TURN handed on is the enemy medic's turn to the comrade it binds at its next decision (stays selected).
+	bool medicTurn() const { return _medicTurn; }
+private:
+	bool _medicTurn = false;
+	/// H10 (L2M1): the enemy's medic helps a comrade as the player's medikit does; true - a turn or a walk handed on.
+	bool medicHelp(BattleAction *action);
 public:
 	/// Creates a new AIModule linked to the game and a certain unit.
 	AIModule(SavedBattleGame *save, BattleUnit *unit, Node *node);
@@ -252,6 +305,10 @@ public:
 	void setTargetFaction(UnitFaction f);
 	/// Resets the unsaved AI state.
 	void reset();
+	/// Step 5 G2 (L2S5): the executor begins this unit's throw at the cell (ProjectileFlyBState::init).
+	void throwStart(Position at);
+	/// Step 5 G2 (L2S5): the executor refused the throw throwStart told of (out of throw range, no arc lands).
+	void throwFailed();
 	/// Loads the AI Module from YAML.
 	void load(const YAML::YamlNodeReader& reader);
 	/// Saves the AI Module to YAML.
@@ -299,6 +356,8 @@ public:
 	BattleUnit *fairOccupant(Position at) const;
 	/// count how many known XCom units are able to see this unit.
 	int getSpottingUnits(const Position& pos) const;
+	/// R-635 with fairness: a live unit of this unit's side has the target on its visible list now.
+	bool sideSeesNow(const BattleUnit *target) const;
 	/// Selects the nearest target we can see, and return the number of viable targets.
 	/// AI2-H h8: escape - the pick for setupEscape (a target the side remembers is taken at its remembered place).
 	int selectNearestTarget(bool escape = false);
@@ -359,6 +418,8 @@ public:
 	void extendedFireModeChoice(BattleActionCost& costAuto, BattleActionCost& costSnap, BattleActionCost& costAimed, BattleActionCost& costThrow, bool checkLOF = false);
 	/// Attempts to throw a grenade at an enemy (or group of enemies) we can see.
 	void grenadeAction();
+	/// Plans the throw of one grenade for grenadeAction.
+	bool grenadeThrow(BattleItem *grenade);
 	/// AI3-FF (bench, OXCE_AI_FF_RISK bit 2): the deferred throw of grenadeAction against the shot projectileAction chose.
 	void ffThrowOrShot();
 	/// AI3-FF (bench): scoreFiringMode's accuracy * shots * TU ratio, the distance taken to a place (the side's known one).
@@ -390,6 +451,11 @@ public:
 	bool isPatrolWalk(const BattleAction &action) const;
 	/// No more patrol walks for the rest of this unit-turn: it has no step left by energy (bench, ENERGY_PATROL_END_V2).
 	void spendPatrol();
+	/// Step 1 E4 (L2S1, ENERGY_PATROL_END_V2 for the enemy): the patrol's walk stops on its first step by energy and no step to a
+	/// neighbouring tile costs as little as the energy left.
+	bool patrolNoEnergyStep(const BattleAction &action, bool pushed) const;
+	/// Step 3 (L2S3, follow-up of step 2 B6): the patrol's walk stops on its first step by the patrol's reserve.
+	bool patrolReserveStep(const BattleAction &action, bool pushed) const;
 	/// The walk being done stopped at a unit on the step in dir: recorded if findFirePoint chose it (bench,
 	/// FIREPOINT_BLOCKED_UNIT_STALL; called by AiProbe::firepointBlocked only).
 	void firepointWalkBlocked(const BattleAction &action, int dir);
@@ -439,6 +505,38 @@ public:
 	/// AI2-B1 diagnostics: [AITRACE] ai2b=<site> with the explosiveEfficacy verdict and its inputs (mode 1 and up), no RNG.
 	void aoeEfficacyTrace(const char *site, BattleActionType type, BattleItem *weapon, BattleItem *damageItem, BattleUnit *target,
 		Position tpos, int radius, bool grenade, int eff, bool reject);
+private:
+	/// R2 (AIModuleR2.inc): the bodies a hostile unit runs under the BetterAI row R2 - foeFix() at the base body's entry.
+	bool findFirePoint_r2(BattleUnit *keep = nullptr);
+	void reset_r2();
+	void dont_think_r2(BattleAction *action);
+	void think_r2(BattleAction *action);
+	void setupPatrol_r2();
+	void setupAmbush_r2();
+	void setupAttack_r2();
+	void setupEscape_r2();
+	int getSpottingUnits_r2(const Position& pos) const;
+	int selectNearestTarget_r2(bool escape);
+	int fairNearestMode_r2(BattleUnit *bu, bool escape, const char *cons, int &state, Position &mem, int &dir, int &oldPass) const;
+	bool selectPointNearTarget_r2(BattleUnit *target, int maxTUs);
+	bool selectPointNearTargetLeeroy_r2(BattleUnit *target, bool canRun);
+	bool selectSpottedUnitForSniper_r2();
+	int scoreFiringMode_r2(BattleAction *action, BattleUnit *target, bool checkLOF);
+	double fireModeEffect_r2(BattleAction *action, BattleUnit *target, const char *&why);
+	void evaluateAIMode_r2();
+	int explosiveEfficacy_r2(Position targetPos, BattleUnit *attackingUnit, int radius, int diff, bool grenade) const;
+	void meleeAction_r2();
+	int meleeActionLeeroy_r2(bool canRun);
+	void wayPointAction_r2();
+	void projectileAction_r2();
+	void extendedFireModeChoice_r2(BattleActionCost& costAuto, BattleActionCost& costSnap, BattleActionCost& costAimed, BattleActionCost& costThrow, bool checkLOF);
+	void grenadeAction_r2();
+	bool psiAction_r2();
+	void meleeAttack_r2();
+	void selectMeleeOrRanged_r2();
+	bool getNodeOfBestEfficacy_r2(BattleAction *action, int radius);
+	void freePatrolTarget_r2();
+	bool sniperAoeEfficacyReject_r2(const BattleAction &chosen, BattleUnit *target);
 };
 
 }

@@ -875,6 +875,8 @@ public:
 	void setMovementType(MovementType type) { _movementType = type; }
 	/// Gets the turn cost.
 	int getTurnCost() const;
+	/// Gets the cost of turning the unit to face a position.
+	int getTurnCostTo(Position target) const;
 	/// Gets cost of standing up from kneeling.
 	int getKneelUpCost() const { return 8; }
 	/// Gets cost of kneel down.

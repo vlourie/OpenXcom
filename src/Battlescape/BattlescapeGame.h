@@ -203,7 +203,7 @@ public:
 	/// 2 the hostile patrol reserve is dropped when it cannot buy the reaction snapshot.
 	static int reserveAffordableMode();
 	/// The hostile reserve type checkReservedTU goes on with: BA_NONE in mode 2 when the reaction snapshot is not affordable.
-	BattleActionType reserveAffordable(BattleUnit *bu, BattleActionType reserve, BattleItem *reserveWeapon, int tu, int energy, bool justChecking);
+	BattleActionType reserveAffordable(BattleUnit *bu, BattleActionType reserve, BattleItem *reserveWeapon, int tu, int energy, bool justChecking, bool r2 = false);
 	/// Handles unit AI.
 	void handleAI(BattleUnit *unit);
 	/// Drops an item and affects it with gravity.
@@ -266,6 +266,8 @@ public:
 	bool getPanicHandled() const { return _playerPanicHandled; }
 	/// Tries to find an item and pick it up if possible.
 	bool findItem(BattleAction *action, bool pickUpWeaponsMoreActively, bool& walkToItem);
+	/// R2: findItem with the real inventory test, the next candidates and the route check.
+	bool findItemChecked(BattleAction *action, bool pickUpWeaponsMoreActively, bool& walkToItem);
 	/// Checks through all the items on the ground and picks one.
 	BattleItem *surveyItems(BattleAction *action, bool pickUpWeaponsMoreActively);
 	/// Evaluates if it's worthwhile to take this item.
@@ -308,6 +310,13 @@ public:
 	bool areAllEnemiesNeutralized() const { return _allEnemiesNeutralized; }
 	/// Resets the flag.
 	void resetAllEnemiesNeutralized() { _allEnemiesNeutralized = false; }
+private:
+	/// R2 (the BetterAI row "Honest and stronger enemy"): the bodies a hostile unit runs under the row.
+	void handleAI_r2(BattleUnit *unit);
+	bool checkReservedTU_r2(BattleUnit *bu, int tu, int energy, bool justChecking);
+	bool findItem_r2(BattleAction *action, bool pickUpWeaponsMoreActively, bool& walkToItem);
+	bool worthTaking_r2(BattleItem* item, BattleAction *action, bool pickUpWeaponsMoreActively);
+	int takeItemFromGround_r2(BattleItem* item, BattleAction *action);
 };
 
 }

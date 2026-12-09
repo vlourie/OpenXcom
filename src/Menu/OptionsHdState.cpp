@@ -740,10 +740,16 @@ bool OptionsHdState::dependsOff(const OptionInfo &info) const
 }
 
 /**
- * The rows under the BetterAI switch do nothing while it is off: grey, and a click does not change them.
+ * The rows under the BetterAI switch do nothing while it is off: grey, and a click does not change them. The fixes and
+ * AI3 rows do nothing while R2 is on (R2 takes their place), the same way.
  */
 bool OptionsHdState::aiLocks(const OptionInfo &info) const
 {
+	if (Options::oxceBetterAiFoe && info.type() == OPTION_BOOL
+		&& (info.asBool() == &Options::oxceBetterAiFixes || info.asBool() == &Options::oxceBetterAiAi3))
+	{
+		return true;
+	}
 	return !Options::oxceBetterAi && info.category() == AI_CATEGORY
 		&& !(info.type() == OPTION_BOOL && info.asBool() == &Options::oxceBetterAi);
 }
@@ -1170,9 +1176,9 @@ void OptionsHdState::changeSetting(size_t sel, Uint8 button)
 	{
 		bool *b = setting->asBool();
 		*b = !*b;
-		if (b == &Options::oxceGentle || b == &Options::oxceBetterAi)
+		if (b == &Options::oxceGentle || b == &Options::oxceBetterAi || b == &Options::oxceBetterAiFoe)
 		{
-			updateList();                             // the rows the mode or the switch holds change with it
+			updateList();                             // the rows the mode or the switch holds change with it (R2: fixes, AI3)
 			return;
 		}
 	}

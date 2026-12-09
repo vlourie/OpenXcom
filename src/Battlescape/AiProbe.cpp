@@ -81,6 +81,155 @@ namespace AiProbe
 
 DmgNote dmgNote;
 
+// The grenade preparation think() owes for a planned throw; ProjectileFlyBState charges it when the throw starts
+static int primeUnit = -1;
+static const void *primeItem = 0;
+void primeSet(int unitId, const void *item)
+{
+	primeUnit = unitId;
+	primeItem = item;
+}
+bool primeTake(int unitId, const void *item)
+{
+	if (primeUnit != -1 && primeUnit == unitId && primeItem == item)
+	{
+		primeUnit = -1;
+		return true;
+	}
+	return false;
+}
+// The AI's second pass begins when the selection wrapped round the unit vector - the order
+// selectPlayerUnit really walks - not when the new unit's id is not above the left one's
+static bool wrappedByPlace(SavedBattleGame *save, const BattleUnit *left, const BattleUnit *selected)
+{
+	const auto *units = save->getUnits();
+	auto index = [units](const BattleUnit *u) { return (int)(std::find(units->begin(), units->end(), u) - units->begin()); };
+	return index(selected) <= index(left);
+}
+
+/// R2: the BetterAI row "Honest and stronger enemy" is on and the unit is hostile.
+bool r2Foe(const BattleUnit *unit)
+{
+	return unit && foeR2() && unit->getFaction() == FACTION_HOSTILE;
+}
+
+namespace
+{
+/// The deciding side's units have the target on their visible list now.
+bool fairSeenNow(const SavedBattleGame *save, UnitFaction side, const BattleUnit *target)
+{
+	for (const auto *bu : *const_cast<SavedBattleGame *>(save)->getUnits())
+	{
+		if (bu->getFaction() == side && !bu->isOut())
+		{
+			const auto *vis = const_cast<BattleUnit *>(bu)->getVisibleUnits();
+			if (std::find(vis->begin(), vis->end(), target) != vis->end())
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+/// A live unit of the side has a part of the target in its view sector and TileEngine::visible to it now: the proof that writes
+/// the honest memory (TileEngine::calculateUnitsInFOV, AI_REVEAL_FOV), side-shared. Not asked while AiKnownPlace moved units.
+bool fairFovNow(SavedBattleGame *save, UnitFaction side, BattleUnit *target)
+{
+	if (AiKnownPlace::any())
+	{
+		return false;
+	}
+	TileEngine *te = save->getTileEngine();
+	const int size = target->getArmor()->getSize();
+	for (auto *bu : *save->getUnits())
+	{
+		if (bu->getFaction() != side || bu->isOut() || bu == target)
+		{
+			continue;
+		}
+		const bool turret = Options::strafe && bu->getTurretType() > -1;
+		for (int x = 0; x < size; ++x)
+		{
+			for (int y = 0; y < size; ++y)
+			{
+				const Position p = target->getPosition() + Position(x, y, 0);
+				if (bu->checkViewSector(p, turret) && te->visible(bu, save->getTile(p)))
+				{
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+}
+
+// The honest place (R2 in the game, the flag or R2 on the bench): one definition for both builds
+int fairPlace(const SavedBattleGame *save, const BattleUnit *decider, const BattleUnit *target, Position &known, int &dir)
+{
+	if (!decider || !target || !fairFor(decider->getFaction()))
+	{
+		return 0;
+	}
+	const UnitFaction side = decider->getFaction();
+	if (target->getFaction() == side)
+	{
+		return 0;
+	}
+	Position seen;
+	int seenDir = 0;
+	const bool has = target->getAiSeen(side, seen, seenDir);
+	if (side == FACTION_HOSTILE && save->isCheating() && target->getFaction() == FACTION_PLAYER)
+	{
+		// the cheat: the hostile side knows where the player units are now, as before; its memory stays as it was
+		if (has && seen != target->getPosition())
+		{
+			fairNote(decider, target, "cheat", 3, seen, target->getPosition());
+		}
+		return 0;
+	}
+	if (!has)
+	{
+		return 2;
+	}
+	if (seen == target->getPosition())
+	{
+		return 0;
+	}
+	known = seen;
+	dir = seenDir;
+	return 1;
+}
+
+bool fairSideSeesNow(const SavedBattleGame *save, int side, const BattleUnit *target)
+{
+	return save && target && side >= 0 && side < FACTION_MAX && fairSeenNow(save, (UnitFaction)side, target);
+}
+
+int fairState(SavedBattleGame *save, const BattleUnit *decider, BattleUnit *target, Position &mem, int &dir)
+{
+	if (!save || !decider || !target || !fairFor(decider->getFaction()))
+	{
+		return FAIR_LEGACY;
+	}
+	const UnitFaction side = decider->getFaction();
+	if (target->getFaction() == side)
+	{
+		return FAIR_LEGACY;
+	}
+	const bool has = target->getAiSeen(side, mem, dir);
+	if (side == FACTION_HOSTILE && save->isCheating() && target->getFaction() == FACTION_PLAYER)
+	{
+		return FAIR_CHEAT;
+	}
+	if (fairSeenNow(save, side, target) || fairFovNow(save, side, target))
+	{
+		return FAIR_CURRENT;
+	}
+	return has ? FAIR_LAST_SEEN : FAIR_UNKNOWN;
+}
+
 #ifndef OXCE_AI_DEV
 
 // a release build: the bench is not compiled in, every entry point does nothing - but BetterAI's (Options::oxceBetterAi,
@@ -94,7 +243,9 @@ namespace
 struct BetterAi { bool fixes, ai3; };
 const BetterAi &betterAi()
 {
-	static const BetterAi on = { Options::oxceBetterAi && Options::oxceBetterAiFixes, Options::oxceBetterAi && Options::oxceBetterAiAi3 };
+	// R2 (oxceBetterAiFoe) takes the place of both rows: the enemy of the tested line played with them off
+	static const BetterAi on = { Options::oxceBetterAi && Options::oxceBetterAiFixes && !Options::oxceBetterAiFoe,
+		Options::oxceBetterAi && Options::oxceBetterAiAi3 && !Options::oxceBetterAiFoe };
 	return on;
 }
 
@@ -187,7 +338,15 @@ void walkFovConfirm(BattlescapeGame *, const BattleUnit *) {}
 int walkFovSkip() { return 0; }
 bool walkFovKeep(BattlescapeGame *, const BattleUnit *) { return true; }
 bool botTurn(const SavedBattleGame *) { return false; }
-bool secondPassWrapped(SavedBattleGame *, const BattleUnit *left, const BattleUnit *selected) { return selected->getId() <= left->getId(); }
+bool foeR2()
+{
+	static const bool on = Options::oxceBetterAi && Options::oxceBetterAiFoe;
+	return on;
+}
+bool secondPassWrapped(SavedBattleGame *save, const BattleUnit *left, const BattleUnit *selected)
+{
+	return r2Foe(left) ? wrappedByPlace(save, left, selected) : selected->getId() <= left->getId();
+}
 void passStartNote(SavedBattleGame *, const BattleUnit *) {}
 bool panicTurnFix() { return false; }
 void panicState(SavedBattleGame *, bool) {}
@@ -211,7 +370,7 @@ void postWalkMelee(const BattleUnit *) {}
 bool counterFix() { return betterAi().fixes; } // O3
 bool counterCheck(SavedBattleGame *save, const BattleUnit *unit, int counter)
 {
-	if (!counterFix() || counter == 0)
+	if ((!counterFix() && !r2Foe(unit)) || counter == 0)
 	{
 		return false;
 	}
@@ -220,7 +379,7 @@ bool counterCheck(SavedBattleGame *save, const BattleUnit *unit, int counter)
 }
 void counterOwn(SavedBattleGame *save, const BattleUnit *unit, int)
 {
-	if (!counterFix())
+	if (!counterFix() && !r2Foe(unit))
 	{
 		return;
 	}
@@ -414,16 +573,14 @@ HypoTag::~HypoTag() {}
 HypoOld::HypoOld() : prev(false) {}
 HypoOld::~HypoOld() {}
 int fairKnowledge() { return 0; }
-int fairPlace(const SavedBattleGame *, const BattleUnit *, const BattleUnit *, Position &, int &) { return 0; }
+bool fairFor(int side) { return foeR2() && side == FACTION_HOSTILE; }
 void fairNote(const BattleUnit *, const BattleUnit *, const char *, int, const Position &, const Position &) {}
 void fairDecision(SavedBattleGame *, const BattleUnit *, const BattleAction &) {}
 void fairProbe(const BattleUnit *, const BattleUnit *, const Position &, const BattleUnit *) {}
 void fairSaveCheck(SavedBattleGame *) {}
 void fairWrite(const SavedBattleGame *, const BattleUnit *, int, const char *, const int *, const int *, const BattleUnit *, int, int, const char *) {}
 void fairDeny(const SavedBattleGame *, const BattleUnit *, int, const char *, const int *, bool, const BattleUnit *, int, int) {}
-bool fairSideSeesNow(const SavedBattleGame *, int, const BattleUnit *) { return false; }
 void fairGeo(int, const BattleUnit *) {}
-int fairState(SavedBattleGame *, const BattleUnit *, BattleUnit *, Position &, int &) { return 0; }
 void fairSel(const BattleUnit *, const BattleUnit *, const char *, int, int, int, const char *, const Position &) {}
 void fairPick(const BattleUnit *, const BattleUnit *, const char *, int, const char *, int) {}
 bool meleeFirepointApproach() { return betterAi().ai3; }
@@ -1987,7 +2144,7 @@ bool counterFix()
 
 bool counterCheck(SavedBattleGame *save, const BattleUnit *unit, int counter)
 {
-	if (!counterFix() || counter == 0)
+	if ((!counterFix() && !r2Foe(unit)) || counter == 0)
 	{
 		return false;
 	}
@@ -2010,7 +2167,7 @@ bool secondPassWrapped(SavedBattleGame *save, const BattleUnit *left, const Batt
 {
 	if (!botTurn(save)) // clean2: P0-D always in the bench, on the bot's turn
 	{
-		return selected->getId() <= left->getId();
+		return r2Foe(left) ? wrappedByPlace(save, left, selected) : selected->getId() <= left->getId();
 	}
 	// selectPlayerUnit goes forward from the left unit and wraps to the vector's start: the new unit is not further on
 	// along this turn's traversal, which began at passStartIdx (the player's turn begins with the unit last selected)
@@ -5952,6 +6109,18 @@ HypoOld::~HypoOld()
 	hypoOldNow = prev;
 }
 
+bool foeR2()
+{
+	// R2: the bench by its switch (OXCE_AI_FOE_R2=1), a game run of this build by the option
+	static const bool on = harness() ? rawOn("OXCE_AI_FOE_R2") : (Options::oxceBetterAi && Options::oxceBetterAiFoe);
+	return on;
+}
+
+bool fairFor(int side)
+{
+	return fairKnowledge() || (foeR2() && side == FACTION_HOSTILE);
+}
+
 int fairKnowledge()
 {
 	static const int on = param("OXCE_AI_FAIR_KNOWLEDGE", 0) == 1 ? 1 : 0;
@@ -5979,59 +6148,9 @@ std::string fairPos(const Position &p)
 	return s.str();
 }
 
-/// The deciding side's units have the target on their visible list now.
-bool fairSeenNow(const SavedBattleGame *save, UnitFaction side, const BattleUnit *target)
-{
-	for (const auto *bu : *const_cast<SavedBattleGame *>(save)->getUnits())
-	{
-		if (bu->getFaction() == side && !bu->isOut())
-		{
-			const auto *vis = const_cast<BattleUnit *>(bu)->getVisibleUnits();
-			if (std::find(vis->begin(), vis->end(), target) != vis->end())
-			{
-				return true;
-			}
-		}
-	}
-	return false;
-}
 }
 
-int fairPlace(const SavedBattleGame *save, const BattleUnit *decider, const BattleUnit *target, Position &known, int &dir)
-{
-	if (!fairKnowledge() || !decider || !target)
-	{
-		return 0;
-	}
-	const UnitFaction side = decider->getFaction();
-	if (target->getFaction() == side)
-	{
-		return 0;
-	}
-	Position seen;
-	int seenDir = 0;
-	const bool has = target->getAiSeen(side, seen, seenDir);
-	if (side == FACTION_HOSTILE && save->isCheating() && target->getFaction() == FACTION_PLAYER)
-	{
-		// the cheat: the hostile side knows where the player units are now, as before; its memory stays as it was
-		if (has && seen != target->getPosition())
-		{
-			fairNote(decider, target, "cheat", 3, seen, target->getPosition());
-		}
-		return 0;
-	}
-	if (!has)
-	{
-		return 2;
-	}
-	if (seen == target->getPosition())
-	{
-		return 0;
-	}
-	known = seen;
-	dir = seenDir;
-	return 1;
-}
+
 
 void fairNote(const BattleUnit *unit, const BattleUnit *target, const char *cons, int kind, const Position &known, const Position &now)
 {
@@ -6194,10 +6313,7 @@ void fairSaveCheck(SavedBattleGame *save)
 		<< ",\"units\":" << units << ",\"seen\":" << seen << ",\"entries\":" << entries << ",\"mismatch\":" << mismatch << "}";
 }
 
-bool fairSideSeesNow(const SavedBattleGame *save, int side, const BattleUnit *target)
-{
-	return save && target && side >= 0 && side < FACTION_MAX && fairSeenNow(save, (UnitFaction)side, target);
-}
+
 
 namespace
 {
@@ -6205,37 +6321,6 @@ int fairSelRec = -1;
 std::set<std::tuple<std::string, int>> fairSelLogged;
 std::set<std::string> fairPickLogged;
 
-/// A live unit of the side has a part of the target in its view sector and TileEngine::visible to it now: the proof that writes
-/// the honest memory (TileEngine::calculateUnitsInFOV, AI_REVEAL_FOV), side-shared. Not asked while AiKnownPlace moved units.
-bool fairFovNow(SavedBattleGame *save, UnitFaction side, BattleUnit *target)
-{
-	if (AiKnownPlace::any())
-	{
-		return false;
-	}
-	TileEngine *te = save->getTileEngine();
-	const int size = target->getArmor()->getSize();
-	for (auto *bu : *save->getUnits())
-	{
-		if (bu->getFaction() != side || bu->isOut() || bu == target)
-		{
-			continue;
-		}
-		const bool turret = Options::strafe && bu->getTurretType() > -1;
-		for (int x = 0; x < size; ++x)
-		{
-			for (int y = 0; y < size; ++y)
-			{
-				const Position p = target->getPosition() + Position(x, y, 0);
-				if (bu->checkViewSector(p, turret) && te->visible(bu, save->getTile(p)))
-				{
-					return true;
-				}
-			}
-		}
-	}
-	return false;
-}
 
 const char *fairStateName(int state)
 {
@@ -6250,28 +6335,7 @@ const char *fairStateName(int state)
 }
 }
 
-int fairState(SavedBattleGame *save, const BattleUnit *decider, BattleUnit *target, Position &mem, int &dir)
-{
-	if (!fairKnowledge() || !save || !decider || !target)
-	{
-		return FAIR_LEGACY;
-	}
-	const UnitFaction side = decider->getFaction();
-	if (target->getFaction() == side)
-	{
-		return FAIR_LEGACY;
-	}
-	const bool has = target->getAiSeen(side, mem, dir);
-	if (side == FACTION_HOSTILE && save->isCheating() && target->getFaction() == FACTION_PLAYER)
-	{
-		return FAIR_CHEAT;
-	}
-	if (fairSeenNow(save, side, target) || fairFovNow(save, side, target))
-	{
-		return FAIR_CURRENT;
-	}
-	return has ? FAIR_LAST_SEEN : FAIR_UNKNOWN;
-}
+
 
 void fairSel(const BattleUnit *unit, const BattleUnit *target, const char *cons, int state, int oldPass, int newPass,
 	const char *used, const Position &mem)

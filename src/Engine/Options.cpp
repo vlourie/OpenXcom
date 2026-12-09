@@ -549,6 +549,9 @@ void createAdvancedOptionsOXCE()
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceBetterAi", &oxceBetterAi, false, "STR_BETTER_AI_ON", "STR_HD_AI"));
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceBetterAiFixes", &oxceBetterAiFixes, true, "STR_BETTER_AI_FIXES", "STR_HD_AI"));
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceBetterAiAi3", &oxceBetterAiAi3, false, "STR_BETTER_AI_AI3", "STR_HD_AI"));
+	// R2 (Battlescape/AIModuleR2.inc): the honest and stronger enemy of the tested line; off by default, takes the place of
+	// the two rows above while on
+	_info.push_back(OptionInfo(OPTION_OXCE, "oxceBetterAiFoe", &oxceBetterAiFoe, false, "STR_BETTER_AI_FOE", "STR_HD_AI"));
 	// No saves inside a battle, ironman-like but apart from it: its own group on the HD tab, off by default
 	_info.push_back(OptionInfo(OPTION_OXCE, "oxceNoBattleSaves", &oxceNoBattleSaves, false, "STR_HD_NO_BATTLE_SAVES", "STR_HD_CHALLENGE"));
 	// Compact save files (Savegame/SavedGame.cpp): smaller and quicker to write and read, but only this OXCE can read them; off by default
