@@ -1,1 +1,2 @@
 ﻿Option "Whole cursor in the dark": the blue cursor boxes of the levels below no longer show through a solid floor or the ground. Only the box on the level you look at, over a cell not seen yet, is drawn whole on top of the map; the levels below are drawn as without the option (ticket XP-000630).
+Setup and launcher no longer need Microsoft Visual C++: on Windows without it the setup failed with "libsodium.dll not found". If the library still does not load, the setup log now says why - the file is gone (antivirus) or a module is missing (ticket XP-000631).
