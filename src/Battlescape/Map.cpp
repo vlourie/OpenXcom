@@ -2346,7 +2346,9 @@ void Map::drawTerrain(HdCanvas *surface)
 					}
 
 					auto* unit = tile->getUnit();
-					const bool cursorLate = cursorWhole && !tile->isDiscovered(O_FLOOR);
+					// XP-000630: only the box of the level looked at; the blue boxes of the levels below stay in their place,
+					// under the floors above them, or they show through a solid floor
+					const bool cursorLate = cursorWhole && itZ == _camera->getViewLevel() && !tile->isDiscovered(O_FLOOR);
 
 					// Draw cursor back
 					if (_cursorType != CT_NONE && _selectorX > itX - _cursorSize && _selectorY > itY - _cursorSize && _selectorX < itX+1 && _selectorY < itY+1 && !_save->getBattleState()->getMouseOverIcons())

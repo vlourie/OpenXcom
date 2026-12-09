@@ -1,0 +1,1 @@
+﻿Option "Whole cursor in the dark": the blue cursor boxes of the levels below no longer show through a solid floor or the ground. Only the box on the level you look at, over a cell not seen yet, is drawn whole on top of the map; the levels below are drawn as without the option (ticket XP-000630).
