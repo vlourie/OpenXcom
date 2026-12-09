@@ -144,6 +144,10 @@ private:
 	/// Where it stood and how much energy it had then: a unit moved or given energy (a stimulant) may walk again.
 	Position _patrolSpentAt;
 	int _patrolSpentEnergy = -1;
+	/// R2 O1: the walk last refused at its first step (by time units, energy or the reserve) - its unit-turn, place, target, time
+	/// units and energy.
+	int _walkRefusedTurn = -1, _walkRefusedTu = -1, _walkRefusedEnergy = -1;
+	Position _walkRefusedAt, _walkRefusedTarget;
 	/// This think's action is the patrol's walk to its node.
 	bool _patrolWalk = false;
 	/// The think after a spent patrol dropped: 1 asked for it (BA_RETHINK), 2 this think is it (no second ask).
@@ -456,6 +460,10 @@ public:
 	bool patrolNoEnergyStep(const BattleAction &action, bool pushed) const;
 	/// Step 3 (L2S3, follow-up of step 2 B6): the patrol's walk stops on its first step by the patrol's reserve.
 	bool patrolReserveStep(const BattleAction &action, bool pushed) const;
+	/// R2 O1: the walk being pushed stops at its first step by time units, energy or the reserve - remembered.
+	void noteWalkRefused(const BattleAction &action, bool pushed);
+	/// R2 O1: the walk this think chose is the one remembered as refused this unit-turn.
+	bool walkRefusedBefore(const BattleAction &action) const;
 	/// The walk being done stopped at a unit on the step in dir: recorded if findFirePoint chose it (bench,
 	/// FIREPOINT_BLOCKED_UNIT_STALL; called by AiProbe::firepointBlocked only).
 	void firepointWalkBlocked(const BattleAction &action, int dir);

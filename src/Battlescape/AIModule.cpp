@@ -2960,6 +2960,16 @@ int AIModule::countKnownTargets() const
 			if (validTarget(bu, true, true))
 			{
 				++knownEnemies;
+				if (foeFix())
+				{
+					// R2 O3 H6: a unit whose place the side does not honestly know (fairPlace 2) is not counted as known
+					Position kp;
+					int kdir = 0;
+					if (AiProbe::fairPlace(_save, _unit, bu, kp, kdir) == 2)
+					{
+						--knownEnemies;
+					}
+				}
 			}
 		}
 	}

@@ -1317,6 +1317,51 @@ bool AIModule::patrolReserveStep(const BattleAction &action, bool pushed) const
 	return true;
 }
 
+/**
+ * R2 O1 (stand L2O1): the walk handleAI_r2 is about to push (not to an item) stops at its first step, as UnitWalkBState tests it in
+ * its order: time units, energy, the reserve (a kneeling unit and an invalid step are not this rule's). It is remembered with its
+ * unit-turn, place, target, time units and energy; nothing else changes - the walk is pushed and refused as before.
+ */
+void AIModule::noteWalkRefused(const BattleAction &action, bool pushed)
+{
+	if (!foeFix() || !pushed || _unit->isKneeled())
+	{
+		return;
+	}
+	Pathfinding *pf = _save->getPathfinding();
+	const std::vector<int> &path = pf->getPath();
+	if (path.empty())
+	{
+		return;
+	}
+	const PathfindingStep first = pf->getTUCost(_unit->getPosition(), path.back(), _unit, nullptr, action.getMoveType()); // reversed
+	const int tu = _unit->getTimeUnits(), energy = _unit->getEnergy();
+	if (first.cost.time == Pathfinding::INVALID_MOVE_COST)
+	{
+		return;
+	}
+	if (first.cost.time <= tu && first.cost.energy <= energy
+		&& _save->getBattleGame()->checkReservedTU(_unit, first.cost.time, first.cost.energy, true))
+	{
+		return;
+	}
+	_walkRefusedTurn = unitTurn();
+	_walkRefusedAt = _unit->getPosition();
+	_walkRefusedTarget = action.target;
+	_walkRefusedTu = tu;
+	_walkRefusedEnergy = energy;
+}
+
+/**
+ * R2 O1 (stand L2O1): is the walk this think chose the one remembered as refused at its first step this unit-turn - the same target
+ * from the same place with the same time units and energy? Then it would be refused the same way.
+ */
+bool AIModule::walkRefusedBefore(const BattleAction &action) const
+{
+	return foeFix() && action.type == BA_WALK && _walkRefusedTurn == unitTurn() && _walkRefusedAt == _unit->getPosition()
+		&& _walkRefusedTarget == action.target && _walkRefusedTu == _unit->getTimeUnits() && _walkRefusedEnergy == _unit->getEnergy();
+}
+
 /*
  * Sets up a patrol action.
  * this is mainly going from node to node, moving about the map.

@@ -923,6 +923,10 @@ void BattlescapeGame::handleAI_r2(BattleUnit *unit)
 			action.type = BA_NONE;
 		}
 	}
+	if (ai && ai->walkRefusedBefore(action))
+	{
+		action.type = BA_NONE; // R2 O1: the same walk was refused at its first step this unit-turn
+	}
 	AiProbe::logDecision(_save, unit, action);
 	AiProbe::blockedStepDecide(_save, unit);
 	if (AiProbe::knownOccupantPath())
@@ -978,6 +982,10 @@ void BattlescapeGame::handleAI_r2(BattleUnit *unit)
 			|| AiProbe::patrolOutOfEnergy(_save, unit, action, _save->getPathfinding()->getStartDirection() != -1)))
 		{
 			ai->spendPatrol();
+		}
+		if (!walkToItem)
+		{
+			ai->noteWalkRefused(action, _save->getPathfinding()->getStartDirection() != -1); // R2 O1
 		}
 		if (_save->getPathfinding()->getStartDirection() != -1)
 		{

@@ -44,6 +44,34 @@
 #include "../Savegame/BattleUnitStatistics.h"
 #include "../fmath.h"
 
+namespace
+{
+/// R2 O3 G2: an arc without the scatter reaches the target - as the first loop of Projectile::calculateThrow (the same aim points
+/// and test), no random numbers.
+bool r2IdealArc(OpenXcom::SavedBattleGame *save, OpenXcom::BattleAction &action)
+{
+	using namespace OpenXcom;
+	TileEngine *te = save->getTileEngine();
+	const Position origin = te->getOriginVoxel(action, 0);
+	bool forced = false;
+	const std::vector<Position> targets = te->getArcTargetVoxels(action, &forced);
+	if (forced)
+	{
+		return true;
+	}
+	double curvature = 0;
+	int test = V_OUTOFBOUNDS;
+	for (const auto &pos : targets)
+	{
+		if (te->validateThrow(action, origin, pos, save->getDepth(), &curvature, &test, forced))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+}
+
 namespace OpenXcom
 {
 
@@ -561,7 +589,8 @@ bool ProjectileFlyBState::createNewProjectile()
 			delete projectile;
 			_parent->getMap()->setProjectile(0);
 			_action.result = "STR_UNABLE_TO_THROW_HERE";
-			if (_unit->getAIModule() && AiProbe::r2Foe(_unit))
+			// R2 O3 G2: remembered as failed only when no arc without the scatter exists (the geometry refused it, not the dice)
+			if (_unit->getAIModule() && AiProbe::r2Foe(_unit) && !r2IdealArc(_parent->getSave(), _action))
 			{
 				_unit->getAIModule()->throwFailed(); // step 5 G2 (L2S5)
 			}
@@ -770,7 +799,19 @@ void ProjectileFlyBState::think()
 					}
 					if (_unit->getFaction() != FACTION_PLAYER && ruleItem->isGrenadeOrProxy())
 					{
-						_parent->getTileEngine()->setDangerZone(pos, ruleItem->getExplosionRadius(attack), _action.actor);
+						if (_unit->getAIModule() && AiProbe::r2Foe(_unit) && ruleItem->getDamageType()->ToHealth <= 0.0f)
+						{
+							// R2 O3 A10: a blast that does not hurt health (smoke, EMP, stun) marks only its epicentre, as OXCE does in effect
+							Tile *r2Epicentre = _parent->getSave()->getTile(pos);
+							if (r2Epicentre)
+							{
+								r2Epicentre->setDangerous(true);
+							}
+						}
+						else
+						{
+							_parent->getTileEngine()->setDangerZone(pos, ruleItem->getExplosionRadius(attack), _action.actor);
+						}
 					}
 				}
 			}
