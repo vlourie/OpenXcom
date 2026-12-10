@@ -246,6 +246,9 @@ void AIModule::think_r2(BattleAction *action)
 	_patrolRetry = _patrolRetry == 1 ? 2 : 0;
 	_immRetry = _immRetry == 1 ? 2 : 0;
 	_firepointChosen = false;
+	_o4Target = nullptr; // R2 step 4
+	_o4Search = false;
+	_o4Step = false;
 	_fpSuppressedNow = false;
 	_ko2FpTarget = _ko2AmbTarget = _ko2FpChosenTarget = 0;
 	_ko2FpOld = _ko2AmbOld = _ko2FpRan = _ko2AmbRan = false;
@@ -579,6 +582,21 @@ void AIModule::think_r2(BattleAction *action)
 		}
 	}
 
+	// R2 step 4 (A1 tier 2 + E3): the dice or a failed combat gave patrol while the enemy unit sees a soldier (setupAttack's nearest
+	// pick) - it walks toward him: the walk setupAttack planned (a fire point, or the close-range approach), else a step at least 2
+	// tiles nearer that no more soldiers see (approachStep). Ambush and escape stay; no random numbers
+	if (foeFix() && _AIMode == AI_PATROL && _o4Target && !_o4Target->isOut() && _visibleEnemies)
+	{
+		if (_attackAction.type == BA_WALK && _attackAction.target != _unit->getPosition())
+		{
+			_AIMode = AI_COMBAT;
+		}
+		else if (_attackAction.type == BA_RETHINK && approachStep(_o4Target))
+		{
+			_AIMode = AI_COMBAT;
+		}
+	}
+
 	// AI3-IMM (bench): an armor that cannot move has no walking mode - patrol, escape and ambush only plan a walk that
 	// UnitWalkBState drops at once; a legal attack from where it stands that setupAttack already made is taken instead
 	static const bool immobileNoWalkParam = AiProbe::param("OXCE_AI_IMMOBILE_NO_WALK", 0) != 0;
@@ -654,6 +672,7 @@ void AIModule::think_r2(BattleAction *action)
 			// so long as we can take a shot afterwards.
 			&& BattleActionCost(BA_SNAPSHOT, _unit, action->weapon).haveTU()
 			// step 1 A6 (L2S1): for the enemy once a unit-turn - the next such walk counts as an action
+			&& !_o4Step // R2 step 4 E3: the approach step is an action (R-958)
 			&& freeFireWalk(action->number))
 		{
 			action->number -= 1;
@@ -2088,6 +2107,7 @@ void AIModule::setupAttack_r2()
 	if (!sniperAttack && selectNearestTarget())
 	{
 		approachTo = _aggroTarget;
+		_o4Target = approachTo; // R2 step 4
 		// L5 (071, the case left open by K3): what the shot had before the roll, in case the blow it gave the gun up for
 		// cannot be struck or charged to (meleeAction finds no way); the roll and its RNG stay as they were
 		const bool bothWeapons = _melee && _rifle;
@@ -2189,11 +2209,12 @@ void AIModule::setupAttack_r2()
 		}
 		return;
 	}
-	else if (_spottingEnemies || _unit->getAggression() < RNG::generate(0, 3))
+	else if (firePointRoll(approachTo)) // R2 step 4 A2: the roll as before, or the enemy sees the target
 	{
 		// if enemies can see us, or if we're feeling lucky, we can try to spot the enemy.
 		const ProbeMark mark = probeMark('x');
-		const bool found = findFirePoint_r2();
+		// A2 looks for a point at the soldier the unit sees (keep); the roll's search as before (the closest known one)
+		const bool found = _o4Search ? findFirePoint_r2(approachTo) : findFirePoint_r2();
 		probeSlot('x', "firepoint", mark);
 		if (found)
 		{
@@ -2386,6 +2407,83 @@ bool AIModule::approachWalk(BattleUnit *target, int close)
 	_attackAction.finalFacing = _save->getTileEngine()->getDirectionTo(end, dest);
 	_aggroTarget = target;
 	return true;
+}
+
+/**
+ * R2 step 4 A2: may setupAttack look for a fire point - the enemy is spotted or the aggression roll falls (the roll thrown as before,
+ * only when not spotted), or (the enemy's) it sees the soldier its nearest pick took. Not for a unit whose attacks reach no farther
+ * than 3 tiles: its walk is step 4's D1/D3 approach. _o4Search: only the last asked it.
+ */
+bool AIModule::firePointRoll(BattleUnit *seen)
+{
+	_o4Search = false;
+	if (_spottingEnemies || _unit->getAggression() < RNG::generate(0, 3))
+	{
+		return true;
+	}
+	if (foeFix() && seen && !seen->isOut() && closeOnly() == 0)
+	{
+		_o4Search = true;
+		return true;
+	}
+	return false;
+}
+
+/**
+ * R2 step 4 E3: the enemy unit sees the target, has no shot, no fire point and no walk planned, and the mode is patrol: a step toward
+ * where its side knows the target to be (knownPlace; never seen - none). Among the tiles reachable now (findReachable, time units and
+ * energy) those at least 2 tiles nearer, not marked dangerous, where the unit may stand by what its side knows (approachCell), not onto
+ * the target's place; the nearest first (ties: the reachable order); of the first three the first no more soldiers see
+ * (getSpottingUnits) than its own tile. No random numbers. Not a "find fire point" walk (_o4Step): it counts as an action.
+ * @return true - _attackAction is that walk.
+ */
+bool AIModule::approachStep(BattleUnit *target)
+{
+	if (!_unit->getArmor()->allowsMoving())
+		return false;
+	Position kp;
+	int kdir = 0;
+	const int kind = knownPlace(target, "approach", kp, kdir);
+	if (kind == 2)
+		return false;
+	const Position dest = kind == 1 ? kp : target->getPosition();
+	const Position from = _unit->getPosition();
+	const int distFrom = Position::distance2d(from, dest);
+	const int us = _unit->getArmor()->getSize(), ts = target->getArmor()->getSize();
+	std::vector<std::pair<int, Position>> cells;
+	for (int index : _reachable)
+	{
+		const Position pos = _save->getTileCoords(index);
+		const int d = Position::distance2d(pos, dest);
+		if (pos == from || d > distFrom - 2)
+			continue;
+		// never onto the place the side knows the target at (approachCell counts a soldier only this unit spotted)
+		if (pos.z == dest.z && pos.x < dest.x + ts && dest.x < pos.x + us && pos.y < dest.y + ts && dest.y < pos.y + us)
+			continue;
+		const Tile *t = _save->getTile(pos);
+		if (!t || t->getDangerous() || !approachCell(pos))
+			continue;
+		cells.emplace_back(d, pos);
+	}
+	std::stable_sort(cells.begin(), cells.end(), [](const std::pair<int, Position> &a, const std::pair<int, Position> &b) { return a.first < b.first; });
+	const int spotHere = getSpottingUnits(from);
+	int tried = 0;
+	for (const auto &c : cells)
+	{
+		if (tried >= 3)
+			break;
+		++tried;
+		if (getSpottingUnits(c.second) > spotHere)
+			continue;
+		_attackAction.type = BA_WALK;
+		_attackAction.target = c.second;
+		_attackAction.run = false;
+		_attackAction.finalFacing = _save->getTileEngine()->getDirectionTo(c.second, dest);
+		_aggroTarget = target;
+		_o4Step = true;
+		return true;
+	}
+	return false;
 }
 
 /**

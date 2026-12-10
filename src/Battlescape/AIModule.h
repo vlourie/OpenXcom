@@ -190,6 +190,10 @@ private:
 	/// FIREPOINT_BLOCKED_UNIT_STALL (bench, AiProbe::firepointBlocked): the point findFirePoint chose in this think - one
 	/// function for firepoint, its fallback and random, so the source is not part of the key.
 	bool _firepointChosen = false;
+	/// R2 step 4: the soldier setupAttack's nearest pick took this think (one the unit sees now); the fire point search was asked
+	/// only by A2; this think's walk is approachStep's (never a free "find fire point" walk).
+	BattleUnit *_o4Target = nullptr;
+	bool _o4Search = false, _o4Step = false;
 	Position _firepointChosenAt;
 	/// The firepoint walk a unit stopped (walk.stop.unit) and the state it was asked in: while all of it holds, any point
 	/// by the same first step from there meets the same unit, and findFirePoint skips it. Any change drops the record.
@@ -265,6 +269,10 @@ private:
 	bool approachWalk(BattleUnit *target, int close);
 	/// Step 4 fairness (L2S4b, R-970): may the unit stand on the cell, by what its side knows (approachWalk's candidate tiles).
 	bool approachCell(Position position) const;
+	/// R2 step 4 A2: the aggression roll of the fire point search (thrown as before), or the enemy sees the target.
+	bool firePointRoll(BattleUnit *seen);
+	/// R2 step 4 E3: a step toward the soldier the unit sees, at least 2 tiles nearer, no more seen (_attackAction = BA_WALK).
+	bool approachStep(BattleUnit *target);
 	/// Step 5 G2 (L2S5): did the executor refuse a throw at this cell from the unit's tile this unit-turn.
 	bool throwFailedHere(Position at) const;
 	/// Step 2 N2/A3 (L2S2): how far (voxels) viewer sees target on a tile of this shade - TileEngine::visible's range
