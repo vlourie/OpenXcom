@@ -24,10 +24,13 @@
 #include "Craft.h"
 #include "SavedBattleGame.h"
 #include "SavedGame.h"
+#include "../Engine/FileMap.h"
 #include "Tile.h"
 #include "HitLog.h"
 #include "Node.h"
 #include "../Mod/MapDataSet.h"
+#include <algorithm>
+#include "../Engine/Exception.h"
 #include "../Battlescape/Pathfinding.h"
 #include "../Battlescape/TileEngine.h"
 #include "../Battlescape/BattlescapeState.h"
@@ -40,6 +43,8 @@
 #include "../Engine/Sound.h"
 #include "../Mod/RuleInventory.h"
 #include "../Battlescape/AIModule.h"
+#include "../Battlescape/AiCoverMap.h"
+#include "../Battlescape/AiProbe.h"
 #include "../Engine/RNG.h"
 #include "../Engine/Options.h"
 #include "../Engine/Logger.h"
@@ -51,6 +56,7 @@
 #include "../Mod/RuleSoldier.h"
 #include "../Mod/RuleSoldierBonus.h"
 #include "../Mod/RuleWeaponSet.h"
+#include "../Mod/LuaHost.h"
 #include "../fallthrough.h"
 #include "../fmath.h"
 #include "../Engine/Language.h"
@@ -92,9 +98,17 @@ SavedBattleGame::SavedBattleGame(Mod *rule, Language *lang, bool isPreview) :
  */
 SavedBattleGame::~SavedBattleGame()
 {
-	for (auto* mds : _mapDataSets)
+#ifdef OXCE_AI_DEV
+	AiCoverMap::reset(this);
+#endif
+	// The sets belong to the mod and are shared by every battle. A save whose loading failed before
+	// loadMapResources() has only listed them: unloading here would pull the terrain from under the running battle
+	if (!_mapDataPending)
 	{
-		mds->unloadData();
+		for (auto* mds : _mapDataSets)
+		{
+			mds->unloadData();
+		}
 	}
 	for (auto* node : _nodes)
 	{
@@ -135,9 +149,16 @@ SavedBattleGame::~SavedBattleGame()
 void SavedBattleGame::load(const YAML::YamlNodeReader& node, Mod *mod, SavedGame* savedGame)
 {
 	const auto& reader = node.useIndex();
+	_mapDataPending = true; // until loadMapResources()
 	int mapsize_x = reader["width"].readVal(_mapsize_x);
 	int mapsize_y = reader["length"].readVal(_mapsize_y);
 	int mapsize_z = reader["height"].readVal(_mapsize_z);
+	// the sizes come from a file: the tile count is their product, and a negative or huge one must not reach initMap()
+	const int maxMapSide = 10000;
+	const long long maxMapTiles = 16000000;
+	if (mapsize_x < 1 || mapsize_y < 1 || mapsize_z < 1 || mapsize_x > maxMapSide || mapsize_y > maxMapSide || mapsize_z > maxMapSide
+		|| (long long)mapsize_x * mapsize_y * mapsize_z > maxMapTiles)
+		throw Exception("Invalid map size in the saved battle");
 	initMap(mapsize_x, mapsize_y, mapsize_z);
 
 	reader.tryRead("missionType", _missionType);
@@ -180,6 +201,11 @@ void SavedBattleGame::load(const YAML::YamlNodeReader& node, Mod *mod, SavedGame
 	for (const auto& mdsReader : reader["mapdatasets"].children())
 	{
 		std::string name = mdsReader.readVal<std::string>();
+		// asking the mod for a set makes one: a name the game has no terrain for must not leave an empty set in the mod
+		if (!FileMap::fileExists("TERRAIN/" + name + ".MCD"))
+		{
+			throw Exception("The saved battle needs the terrain " + name + ", which this game does not have");
+		}
 		MapDataSet *mds = mod->getMapDataSet(name);
 		_mapDataSets.push_back(mds);
 	}
@@ -190,7 +216,10 @@ void SavedBattleGame::load(const YAML::YamlNodeReader& node, Mod *mod, SavedGame
 		for (const auto& tile : reader["tiles"].children())
 		{
 			Position pos = tile["position"].readVal<Position>();
-			getTile(pos)->load(tile);
+			Tile *t = getTile(pos);
+			if (!t)
+				throw Exception("Invalid tile position in the saved battle");
+			t->load(tile);
 		}
 	}
 	else
@@ -211,13 +240,31 @@ void SavedBattleGame::load(const YAML::YamlNodeReader& node, Mod *mod, SavedGame
 		// load binary tile data!
 		std::vector<char> binTiles = reader["binTiles"].readValBase64();
 
+		// the key and the count come from the file: they must fit the data that is really there
+		// (every field of a record is read inside the record, and every record inside the buffer)
+		const size_t recordBytes = (size_t)serKey.index + 4 * (size_t)serKey._mapDataID + 4 * (size_t)serKey._mapDataSetID
+			+ serKey._smoke + serKey._fire + serKey.boolFields;
+		// each field is a whole number of 1, 2 or 4 bytes (what the game writes and unserializeInt reads)
+		auto fieldSize = [](Uint8 size) { return size == 1 || size == 2 || size == 4; };
+		if (serKey.totalBytes == 0 || serKey.totalBytes < recordBytes || totalTiles > binTiles.size() / serKey.totalBytes
+			|| !fieldSize(serKey.index) || !fieldSize(serKey._mapDataID) || !fieldSize(serKey._mapDataSetID)
+			|| !fieldSize(serKey._smoke) || !fieldSize(serKey._fire) || !fieldSize(serKey.boolFields))
+		{
+			throw Exception("Invalid tile data in the saved battle");
+		}
+
 		Uint8* ptr = (Uint8*)binTiles.data();
 		Uint8* dataEnd = ptr + totalTiles * serKey.totalBytes;
+		std::vector<bool> loaded(_tiles.size(), false); // the game writes a tile once
 
 		while (ptr < dataEnd)
 		{
 			int index = unserializeInt(&ptr, serKey.index);
-			assert(index >= 0 && index < _mapsize_x * _mapsize_z * _mapsize_y);
+			if (index < 0 || (size_t)index >= _tiles.size() || loaded[index])
+			{
+				throw Exception("Invalid tile index in the saved battle");
+			}
+			loaded[index] = true;
 			_tiles[index].loadBinary(ptr, serKey); // loadBinary's privileges to advance *r have been revoked
 			ptr += serKey.totalBytes - serKey.index; // r is now incremented strictly by totalBytes in case there are obsolete fields present in the data
 		}
@@ -230,6 +277,13 @@ void SavedBattleGame::load(const YAML::YamlNodeReader& node, Mod *mod, SavedGame
 			// backwards compatibility: imperfect solution, modules that were completely destroyed
 			// prior to saving and updating builds will be counted as indestructible.
 			calculateModuleMap();
+		}
+		// the battle reads and writes the grid by tile position / 10 with no check: it must be the map's size
+		const size_t modulesY = _mapsize_y / 10;
+		if (_baseModules.size() != (size_t)(_mapsize_x / 10)
+			|| std::any_of(_baseModules.begin(), _baseModules.end(), [modulesY](const auto &column) { return column.size() != modulesY; }))
+		{
+			throw Exception("Invalid module map in the saved battle");
 		}
 	}
 	for (const auto& nodeConfig : reader["nodes"].children())
@@ -266,14 +320,22 @@ void SavedBattleGame::load(const YAML::YamlNodeReader& node, Mod *mod, SavedGame
 		int id = unitReader["id"].readVal<int>();
 		BattleUnit* unit;
 		if (id < BattleUnit::MAX_SOLDIER_ID) // Unit is linked to a geoscape soldier
-			unit = new BattleUnit(mod, savedGame->getSoldier(id), _depth, nullptr); // look up the matching soldier
+		{
+			Soldier *soldier = savedGame->getSoldier(id); // look up the matching soldier
+			if (!soldier)
+				throw Exception("Soldier " + std::to_string(id) + " of the saved battle is not in any base");
+			unit = new BattleUnit(mod, soldier, _depth, nullptr);
+		}
 		else
 		{
 			std::string type = unitReader["genUnitType"].readVal<std::string>();
 			std::string armor = unitReader["genUnitArmor"].readVal<std::string>();
 			// create a new Unit.
 			if (!mod->getUnit(type) || !mod->getArmor(armor))
+			{
+				Log(LOG_ERROR) << "Failed to load unit " << type;
 				continue;
+			}
 			unit = new BattleUnit(mod, mod->getUnit(type), originalFaction, id, nullptr, mod->getArmor(armor), mod->getStatAdjustment(savedGame->getDifficulty()), _depth, nullptr);
 		}
 		unit->load(unitReader, this->getMod(), this->getMod()->getScriptGlobal());
@@ -317,6 +379,11 @@ void SavedBattleGame::load(const YAML::YamlNodeReader& node, Mod *mod, SavedGame
 				Log(LOG_ERROR) << "Failed to load item " << type;
 				continue;
 			}
+			if (itemReader["owner"].readVal(-1) != -1 && !findUnitById(itemReader["owner"]))
+			{
+				Log(LOG_ERROR) << "Failed to load item " << type << ": its unit is gone";
+				continue;
+			}
 			int id = itemReader["id"].readVal<int>();
 			BattleItem* item = new BattleItem(mod->getItem(type), &id); //passing id as a pointer to serve as a counter is no longer used
 			item->load(itemReader, mod, this->getMod()->getScriptGlobal());
@@ -337,7 +404,13 @@ void SavedBattleGame::load(const YAML::YamlNodeReader& node, Mod *mod, SavedGame
 			{
 				Position pos = itemReader["position"].readVal(Position(-1, -1, -1));
 				if (pos.x != -1)
-					getTile(pos)->addItem(item, item->getSlot());
+				{
+					// a position outside the map: the item stays off the ground, as one saved without a position
+					if (Tile *t = getTile(pos))
+						t->addItem(item, item->getSlot());
+					else
+						Log(LOG_ERROR) << "Item " << item->getId() << " of the saved battle lies outside the map, left without a tile.";
+				}
 			}
 			_itemId = std::max(_itemId, item->getId());
 			itemIndex[item->getId()] = item;
@@ -363,7 +436,7 @@ void SavedBattleGame::load(const YAML::YamlNodeReader& node, Mod *mod, SavedGame
 		for (const auto& itemReader : reader[keyAndVector.first].children())
 		{
 			std::string type = itemReader["type"].readVal<std::string>();
-			if (!mod->getItem(type))
+			if (!mod->getItem(type) || !itemIndex.count(itemReader["id"].readVal<int>()))
 				continue;
 			BattleItem* item = itemIndex.at(itemReader["id"].readVal<int>());
 			// if "ammoItemSlots" node exists, then link ammo items for all slots, else try the backwards-compatibility node
@@ -375,7 +448,11 @@ void SavedBattleGame::load(const YAML::YamlNodeReader& node, Mod *mod, SavedGame
 						item->setAmmoForSlot(slotIndex, itemIndex.at(itemId));
 				}
 			else if (const auto& slotReader = itemReader["ammoItem"])
-				item->setAmmoForSlot(0, itemIndex.at(slotReader.readVal(0)));
+			{
+				int itemId = slotReader.readVal(0);
+				if (itemIndex.count(itemId))
+					item->setAmmoForSlot(0, itemIndex.at(itemId));
+			}
 		}
 	}
 
@@ -419,6 +496,54 @@ void SavedBattleGame::load(const YAML::YamlNodeReader& node, Mod *mod, SavedGame
 	reader.tryRead("togglePersonalLight", _togglePersonalLight);
 	reader.tryRead("toggleNightVision", _toggleNightVision);
 	reader.tryRead("toggleBrightness", _toggleBrightness);
+	// building collapse pilot, off by default: checked against the build in CollapsePilot
+	if (Options::oxceCollapse)
+	{
+		if (const auto& cp = reader["collapsePilot"])
+		{
+			// a damaged key must not stop the battle from loading: an entry that can't be read
+			// stays empty and CollapsePilot rejects it, a key that can't be read at all is one such entry
+			_collapsePilotVersion = -1;
+			try
+			{
+				if (cp.isMap())
+				{
+					cp.tryRead("version", _collapsePilotVersion);
+					const auto& buildings = cp["buildings"];
+					if (buildings && buildings.isSeq())
+					{
+						for (const auto& b : buildings.children())
+						{
+							CollapsePilotEntry e = { std::string(), Position(-1, -1, -1), std::string() };
+							try
+							{
+								if (b.isMap())
+								{
+									b.tryRead("model", e.model);
+									b.tryRead("at", e.at);
+									b.tryRead("sig", e.sig);
+								}
+							}
+							catch (const YAML::Exception&)
+							{
+								e = { std::string(), Position(-1, -1, -1), std::string() };
+							}
+							_collapsePilot.push_back(e);
+						}
+					}
+				}
+			}
+			catch (const YAML::Exception&)
+			{
+				_collapsePilotVersion = -1;
+				_collapsePilot.clear();
+			}
+			if (_collapsePilotVersion < 0 && _collapsePilot.empty())
+			{
+				_collapsePilot.push_back({ std::string(), Position(-1, -1, -1), std::string() });
+			}
+		}
+	}
 	_scriptValues.load(reader, _rule->getScriptGlobal());
 
 	// Sanity checks
@@ -447,9 +572,13 @@ void SavedBattleGame::load(const YAML::YamlNodeReader& node, Mod *mod, SavedGame
  */
 void SavedBattleGame::loadMapResources(Mod *mod)
 {
+	// HD render: a loaded battle picks up the HD scale option before its terrain loads
+	// (what a battle before it holds at another scale is parked by then, see LoadGameState)
+	mod->refreshHdScale();
+	_mapDataPending = false;
 	for (auto* mds : _mapDataSets)
 	{
-		mds->loadData(mod->getMCDPatch(mds->getName()));
+		mds->loadData(mod->getMCDPatch(mds->getName()), true, mod->getHdScale());
 	}
 
 	int mdsID, mdID;
@@ -462,6 +591,10 @@ void SavedBattleGame::loadMapResources(Mod *mod)
 			_tiles[i].getMapData(&mdID, &mdsID, tp);
 			if (mdID != -1 && mdsID != -1)
 			{
+				if (mdsID < 0 || (size_t)mdsID >= _mapDataSets.size())
+				{
+					throw Exception("Invalid map data set in the saved battle");
+				}
 				_tiles[i].setMapData(_mapDataSets[mdsID]->getObject(mdID), mdID, mdsID, tp);
 			}
 			else
@@ -476,6 +609,38 @@ void SavedBattleGame::loadMapResources(Mod *mod)
 	resetUnitTiles();
 	getTileEngine()->calculateLighting(LL_AMBIENT, TileEngine::invalid, 0, true);
 	getTileEngine()->recalculateFOV();
+}
+
+/**
+ * Gives up the map data sets before this battle is deleted. The sets belong to the mod and a set loaded once
+ * serves every battle: while a save is being loaded two battles stand on them, and the one that goes
+ * (the battle before, or the loaded one when it is rejected) must not unload what the other one uses.
+ * @param keeper The battle that stays, or null.
+ */
+void SavedBattleGame::releaseMapData(const SavedBattleGame *keeper)
+{
+	if (_mapDataPending)
+	{
+		return;
+	}
+	// the tiles let go of the objects first (their numbers stay): loadMapResources() can then run on this battle again
+	for (int i = 0; i < _mapsize_z * _mapsize_y * _mapsize_x; ++i)
+	{
+		for (int part = O_FLOOR; part < O_MAX; part++)
+		{
+			int mdsID, mdID;
+			_tiles[i].getMapData(&mdID, &mdsID, (TilePart)part);
+			_tiles[i].setMapData(nullptr, mdID, mdsID, (TilePart)part);
+		}
+	}
+	for (auto* mds : _mapDataSets)
+	{
+		if (!keeper || keeper->_mapDataPending || std::find(keeper->_mapDataSets.begin(), keeper->_mapDataSets.end(), mds) == keeper->_mapDataSets.end())
+		{
+			mds->unloadData();
+		}
+	}
+	_mapDataPending = true;
 }
 
 /**
@@ -618,6 +783,23 @@ void SavedBattleGame::save(YAML::YamlNodeWriter writer) const
 	writer.write("togglePersonalLight", _togglePersonalLight);
 	writer.write("toggleNightVision", _toggleNightVision);
 	writer.write("toggleBrightness", _toggleBrightness);
+	if (Options::oxceCollapse && _collapsePilotVersion > 0 && !_collapsePilot.empty())
+	{
+		auto cp = writer["collapsePilot"];
+		cp.setAsMap();
+		cp.write("version", _collapsePilotVersion);
+		auto buildings = cp["buildings"];
+		buildings.setAsSeq();
+		for (const auto& b : _collapsePilot)
+		{
+			auto w = buildings.write();
+			w.setAsMap();
+			w.write("model", b.model);
+			w.write("at", b.at);
+			if (!b.sig.empty())
+				w.write("sig", b.sig);
+		}
+	}
 	_scriptValues.save(writer, _rule->getScriptGlobal());
 }
 
@@ -874,6 +1056,7 @@ const BattleUnit *SavedBattleGame::getSelectedUnit() const
 void SavedBattleGame::setSelectedUnit(BattleUnit *unit)
 {
 	_selectedUnit = unit;
+	_resumeAfter = nullptr; // I1 (L2M2): an explicit selection - the place is forgotten
 }
 
 /**
@@ -883,6 +1066,13 @@ void SavedBattleGame::clearUnitSelection(BattleUnit *unit)
 {
 	if (_selectedUnit == unit)
 	{
+		// I1 (L2M2), R2: on the enemy's turn its traversal goes on after the place of the unit that left it, not from the start
+		if (unit && _side == FACTION_HOSTILE && AiProbe::foeR2())
+		{
+			_resumeAfter = unit;
+			_resumeTurn = _turn;
+			_resumeSide = (int)_side;
+		}
 		_selectedUnit = nullptr;
 	}
 	if (_undoUnit == unit)
@@ -952,7 +1142,16 @@ BattleUnit *SavedBattleGame::selectPlayerUnit(int dir, bool checkReselect, bool 
 		end = _units.begin();
 	}
 
-	auto i = std::find(_units.begin(), _units.end(), _selectedUnit);
+	// I1 (L2M2): no unit selected on the enemy's turn because the acting one left - go on after its place
+	BattleUnit *from = _selectedUnit;
+	BattleUnit *fallen = nullptr;
+	if (!from && _resumeAfter && dir > 0 && _resumeTurn == _turn && _resumeSide == (int)_side && _side == FACTION_HOSTILE
+		&& std::find(_units.begin(), _units.end(), _resumeAfter) != _units.end())
+	{
+		from = fallen = _resumeAfter;
+	}
+	_resumeAfter = nullptr;
+	auto i = std::find(_units.begin(), _units.end(), from);
 	do
 	{
 		// no unit selected
@@ -971,13 +1170,17 @@ BattleUnit *SavedBattleGame::selectPlayerUnit(int dir, bool checkReselect, bool 
 			i = begin;
 		}
 		// back to where we started... no more units found
+		if (*i == from && fallen)
+		{
+			return _selectedUnit; // the fallen unit's place again: none left (_selectedUnit is null)
+		}
 		if (*i == _selectedUnit)
 		{
 			if (checkReselect && !_selectedUnit->reselectAllowed())
 				_selectedUnit = 0;
 			return _selectedUnit;
 		}
-		else if (_selectedUnit == 0 && i == begin)
+		else if (from == 0 && i == begin)
 		{
 			return _selectedUnit;
 		}
@@ -1251,6 +1454,11 @@ void SavedBattleGame::newTurnUpdateScripts()
 		return;
 	}
 
+	if (auto *lua = _rule->getLuaHost())
+	{
+		lua->resetTurnBudgets(); // a new turn of any side: the mods' instruction budget starts again
+	}
+
 	for (auto* bu : _units)
 	{
 		if (bu->isIgnored())
@@ -1259,6 +1467,10 @@ void SavedBattleGame::newTurnUpdateScripts()
 		}
 
 		ModScript::scriptCallback<ModScript::NewTurnUnit>(bu->getArmor(), bu, this, this->getTurn(), _side);
+		if (auto *lua = _rule->getLuaHost())
+		{
+			lua->fire(LuaHost::NEW_TURN_UNIT, { bu, this, this->getTurn(), (int)_side });
+		}
 	}
 
 	for (auto* item : _items)
@@ -1269,6 +1481,10 @@ void SavedBattleGame::newTurnUpdateScripts()
 		}
 
 		ModScript::scriptCallback<ModScript::NewTurnItem>(item->getRules(), item, this, this->getTurn(), _side);
+		if (auto *lua = _rule->getLuaHost())
+		{
+			lua->fire(LuaHost::NEW_TURN_ITEM, { item, this, this->getTurn(), (int)_side });
+		}
 	}
 
 	reviveUnconsciousUnits(false);
@@ -1478,6 +1694,7 @@ const RuleCraftDeployment& SavedBattleGame::getCustomDeployment(const RuleCraft*
  */
 void SavedBattleGame::endTurn()
 {
+	AiProbe::turnStage(this, "endturn");
 	// reset turret direction for all hostile and neutral units (as it may have been changed during reaction fire)
 	for (auto* bu : _units)
 	{
@@ -1519,6 +1736,7 @@ void SavedBattleGame::endTurn()
 	else if (_side == FACTION_NEUTRAL)
 	{
 		prepareNewTurn();
+		AiProbe::turnStage(this, "envi");
 		_turn++;
 		_side = FACTION_PLAYER;
 		if (_lastSelectedUnit && _lastSelectedUnit->isSelectable(FACTION_PLAYER, false, false))
@@ -1610,8 +1828,10 @@ void SavedBattleGame::endTurn()
 		}
 	}
 
+	AiProbe::turnStage(this, "rest");
 	//scripts update
 	newTurnUpdateScripts();
+	AiProbe::turnStage(this, "script");
 
 	//fov check will be done by `BattlescapeGame::endTurn`
 
@@ -1972,12 +2192,20 @@ void SavedBattleGame::initUnit(BattleUnit *unit, size_t itemLevel)
 	}
 
 	ModScript::scriptCallback<ModScript::CreateUnit>(armor, unit, this, this->getTurn());
+	if (auto *lua = _rule->getLuaHost())
+	{
+		lua->fire(LuaHost::CREATE_UNIT, { unit, this, this->getTurn() });
+	}
 
 	if (auto* solder = unit->getGeoscapeSoldier())
 	{
 		for (const auto* bonus : *solder->getBonuses(nullptr))
 		{
 			ModScript::scriptCallback<ModScript::ApplySoldierBonuses>(bonus, unit, this, bonus);
+			if (auto *lua = _rule->getLuaHost())
+			{
+				lua->fire(LuaHost::APPLY_SOLDIER_BONUSES, { unit, this, bonus });
+			}
 		}
 	}
 }
@@ -1994,6 +2222,10 @@ void SavedBattleGame::initItem(BattleItem *item, BattleUnit *unit)
 	}
 
 	ModScript::scriptCallback<ModScript::CreateItem>(item->getRules(), item, unit, this, this->getTurn());
+	if (auto *lua = _rule->getLuaHost())
+	{
+		lua->fire(LuaHost::CREATE_ITEM, { item, unit, this, this->getTurn() });
+	}
 }
 
 /**
@@ -2107,6 +2339,68 @@ BattleUnit *SavedBattleGame::createTempUnit(const Unit *rules, UnitFaction facti
 		newUnit->setAIModule(new AIModule(this, newUnit, 0));
 	}
 
+	return newUnit;
+}
+
+/**
+ * Puts a new unit on the map, the way of an item's spawnUnit.
+ * @param rules Unit config
+ * @param faction Faction of unit
+ * @param position Tile position to try, or one around it
+ * @param checkDirection Where the search around the position starts
+ * @param direction Where the unit looks, below 0 a random direction
+ * @param owner Who made it
+ * @return The new unit, null when it has no place there.
+ */
+BattleUnit *SavedBattleGame::placeNewUnit(const Unit *rules, UnitFaction faction, Position position, int checkDirection, int direction, BattleUnit *owner)
+{
+	// Create the unit
+	BattleUnit *newUnit = createTempUnit(rules, faction);
+
+	// Validate the position for the unit, checking if there's a surrounding tile if necessary
+	if (!getTileEngine()->isPositionValidForUnit(position, newUnit, true, checkDirection))
+	{
+		delete newUnit;
+		return nullptr;
+	}
+
+	// Place the unit and initialize it in the battlescape
+	int unitDirection = direction >= 0 ? direction : RNG::generate(0, 7);
+	// If this is a tank, arm it with its weapon
+	if (_rule->getItem(newUnit->getType()) && _rule->getItem(newUnit->getType())->isFixed())
+	{
+		const RuleItem *newUnitWeapon = _rule->getItem(newUnit->getType());
+		if (!_isPreview)
+		{
+			createItemForUnit(newUnitWeapon, newUnit, true);
+			if (newUnitWeapon->getVehicleClipAmmo())
+			{
+				const RuleItem *ammo = newUnitWeapon->getVehicleClipAmmo();
+				BattleItem *ammoItem = createItemForUnit(ammo, newUnit);
+				if (ammoItem)
+				{
+					ammoItem->setAmmoQuantity(newUnitWeapon->getVehicleClipSize());
+				}
+			}
+		}
+		newUnit->setTurretType(newUnitWeapon->getTurretType());
+	}
+
+	// Pick the item sets if the unit has builtInWeaponSets
+	size_t itemLevel = (size_t)(_rule->getAlienItemLevels().at(getAlienItemLevel()).at(RNG::generate(0,9)));
+
+	// Initialize the unit and its position
+	newUnit->setTile(getTile(position), this);
+	newUnit->setPosition(position);
+	newUnit->setDirection(unitDirection);
+	newUnit->clearTimeUnits();
+	newUnit->setPreviousOwner(owner);
+	newUnit->setVisible(faction == FACTION_PLAYER);
+	getUnits()->push_back(newUnit);
+	initUnit(newUnit, itemLevel);
+
+	getTileEngine()->applyGravity(newUnit->getTile());
+	getTileEngine()->calculateFOV(newUnit->getPosition());  //happens fairly rarely, so do a full recalc for units in range to handle the potential unit visible cache issues.
 	return newUnit;
 }
 
@@ -2309,12 +2603,22 @@ Node *SavedBattleGame::getSpawnNode(int nodeRank, BattleUnit *unit)
  */
 Node *SavedBattleGame::getPatrolNode(bool scout, BattleUnit *unit, Node *fromNode)
 {
+	if (AiProbe::r2Foe(unit))
+	{
+		return getPatrolNode(scout, unit, fromNode, nullptr);
+	}
 	std::vector<Node *> compliantNodes;
 	Node *preferred = 0;
 
 	if (fromNode == 0)
 	{
 		if (Options::traceAI) { Log(LOG_INFO) << "This alien got lost. :("; }
+		// a map with no route nodes at all, or with dummies only: there is nowhere to patrol to
+		// (the draw below would divide by zero or never end). A map with nodes draws as before
+		if (std::none_of(_nodes.begin(), _nodes.end(), [](const Node *n) { return !n->isDummy(); }))
+		{
+			return 0;
+		}
 		fromNode = getNodes()->at(RNG::generate(0, getNodes()->size() - 1));
 		while (fromNode->isDummy())
 		{
@@ -2327,7 +2631,8 @@ Node *SavedBattleGame::getPatrolNode(bool scout, BattleUnit *unit, Node *fromNod
 
 	for (int i = 0; i < end; ++i)
 	{
-		if (!scout && fromNode->getNodeLinks()->at(i) < 1) continue;
+		// links below 1 are exits and "no link"; a link past the list (a damaged save) leads nowhere either
+		if (!scout && (fromNode->getNodeLinks()->at(i) < 1 || (size_t)fromNode->getNodeLinks()->at(i) >= _nodes.size())) continue;
 
 		Node *n = getNodes()->at(scout ? i : fromNode->getNodeLinks()->at(i));
 		if ( !n->isDummy()																				// don't consider dummy nodes.
@@ -2342,9 +2647,24 @@ Node *SavedBattleGame::getPatrolNode(bool scout, BattleUnit *unit, Node *fromNod
 			&& (!scout || n != fromNode)																// scouts push forward
 			&& n->getPosition().x > 0 && n->getPosition().y > 0)
 		{
-			if (!preferred
+			if (AiProbe::oxceFixes())
+			{
+				// O7 (BetterAI): the rank test above came to nothing - its case is inside the last one; a node of the unit's
+				// own rank goes first, the higher flags among equals
+				auto ownRank = [unit](const Node *node)
+				{
+					return unit->getRankInt() >= 0 && node->getRank() == Node::getNodeRank(unit->getRankInt(), 0);
+				};
+				if (!preferred
+					|| (ownRank(n) && !ownRank(preferred))
+					|| (ownRank(n) == ownRank(preferred) && preferred->getFlags() < n->getFlags()))
+				{
+					preferred = n;
+				}
+			}
+			else if (!preferred
 				|| (unit->getRankInt() >=0 &&
-					preferred->getRank() == Node::nodeRank[unit->getRankInt()][0] &&
+					preferred->getRank() == Node::getNodeRank(unit->getRankInt(), 0) &&
 					preferred->getFlags() < n->getFlags())
 				|| preferred->getFlags() < n->getFlags())
 			{
@@ -2378,6 +2698,152 @@ Node *SavedBattleGame::getPatrolNode(bool scout, BattleUnit *unit, Node *fromNod
 		if (Options::traceAI) { Log(LOG_INFO) << "Choosing node flagged " << preferred->getFlags(); }
 		return preferred;
 	}
+}
+
+/**
+ * Is a patrol place safe for this unit to stand on: you are not a firefighter, do not patrol into fire; aliens don't run
+ * into a grenade blast. Every tile the unit will stand on is asked (a large unit stands on four), not its corner only.
+ * @param unit The patrolling unit.
+ * @param pos The place (the unit's corner tile there).
+ * @return True when no tile under the unit there burns or, for an alien, is in a blast.
+ */
+bool SavedBattleGame::isPatrolPlaceSafe(const BattleUnit *unit, Position pos) const
+{
+	const int size = unit->getArmor()->getSize();
+	for (int x = 0; x < size; ++x)
+	{
+		for (int y = 0; y < size; ++y)
+		{
+			const Tile *t = getTile(pos + Position(x, y, 0));
+			if (!t || t->getFire() || (unit->getFaction() == FACTION_HOSTILE && t->getDangerous()))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+Node *SavedBattleGame::getPatrolNode(bool scout, BattleUnit *unit, Node *fromNode, Node *avoid)
+{
+	std::vector<Node *> compliantNodes;
+	Node *preferred = 0;
+
+	if (fromNode == 0)
+	{
+		if (Options::traceAI) { Log(LOG_INFO) << "This alien got lost. :("; }
+		// a map with no route nodes at all, or with dummies only: there is nowhere to patrol to
+		// (the draw below would divide by zero or never end). A map with nodes draws as before
+		if (std::none_of(_nodes.begin(), _nodes.end(), [](const Node *n) { return !n->isDummy(); }))
+		{
+			return 0;
+		}
+		fromNode = getNodes()->at(RNG::generate(0, getNodes()->size() - 1));
+		while (fromNode->isDummy())
+		{
+			fromNode = getNodes()->at(RNG::generate(0, getNodes()->size() - 1));
+		}
+	}
+
+	// scouts roam all over while all others shuffle around to adjacent nodes at most:
+	const int end = scout ? getNodes()->size() : fromNode->getNodeLinks()->size();
+
+	for (int i = 0; i < end; ++i)
+	{
+		// links below 1 are exits and "no link"; a link past the list (a damaged save) leads nowhere either
+		if (!scout && (fromNode->getNodeLinks()->at(i) < 1 || (size_t)fromNode->getNodeLinks()->at(i) >= _nodes.size())) continue;
+
+		Node *n = getNodes()->at(scout ? i : fromNode->getNodeLinks()->at(i));
+		if ( !n->isDummy()																				// don't consider dummy nodes.
+			&& (n->getFlags() > 0 || n->getRank() > 0 || scout)											// for non-scouts we find a node with a desirability above 0
+			&& (!(n->getType() & Node::TYPE_SMALL) || unit->isSmallUnit())								// the small unit bit is not set or the unit is small
+			&& (!(n->getType() & Node::TYPE_FLYING) || unit->getMovementType() == MT_FLY)	// the flying unit bit is not set or the unit can fly
+			&& !n->isAllocated()																		// check if not allocated
+			&& !(n->getType() & Node::TYPE_DANGEROUS)													// don't go there if an alien got shot there; stupid behavior like that
+			&& setUnitPosition(unit, n->getPosition(), true)											// check if not already occupied
+			&& isPatrolPlaceSafe(unit, n->getPosition())												// no fire, and for aliens no grenade blast, under any part of the unit
+			&& (!scout || n != fromNode)																// scouts push forward
+			&& (scout || !avoid || n != avoid)    // step 1 E1 (L2S1): a guard not back to the node it came from
+			&& n->getPosition().x > 0 && n->getPosition().y > 0)
+		{
+			if (AiProbe::oxceFixes())
+			{
+				// O7 (BetterAI): the rank test above came to nothing - its case is inside the last one; a node of the unit's
+				// own rank goes first, the higher flags among equals
+				auto ownRank = [unit](const Node *node)
+				{
+					return unit->getRankInt() >= 0 && node->getRank() == Node::getNodeRank(unit->getRankInt(), 0);
+				};
+				if (!preferred
+					|| (ownRank(n) && !ownRank(preferred))
+					|| (ownRank(n) == ownRank(preferred) && preferred->getFlags() < n->getFlags()))
+				{
+					preferred = n;
+				}
+			}
+			else if (!preferred
+				|| (unit->getRankInt() >=0 &&
+					preferred->getRank() == Node::getNodeRank(unit->getRankInt(), 0) &&
+					preferred->getFlags() < n->getFlags())
+				|| preferred->getFlags() < n->getFlags())
+			{
+				preferred = n;
+			}
+			compliantNodes.push_back(n);
+		}
+	}
+
+	if (compliantNodes.empty())
+	{
+		if (avoid && !scout)
+		{
+			return 0; // step 1 E1 (L2S1): the caller asks again without avoid - as before
+		}
+		if (Options::traceAI) { Log(LOG_INFO) << (scout ? "Scout " : "Guard") << " found on patrol node! XXX XXX XXX"; }
+		if (unit->isBigUnit() && !scout)
+		{
+			return getPatrolNode(true, unit, fromNode); // move dammit
+		}
+		else
+			return 0;
+	}
+
+	if (scout)
+	{
+		// scout picks a random destination:
+		return compliantNodes[RNG::generate(0, compliantNodes.size() - 1)];
+	}
+	else
+	{
+		if (!preferred) return 0;
+
+		// non-scout patrols to highest value unoccupied node that's not fromNode
+		if (Options::traceAI) { Log(LOG_INFO) << "Choosing node flagged " << preferred->getFlags(); }
+		return preferred;
+	}
+}
+
+/**
+ * Step 1 H1 (stand, L2S1): a psi panic landed on the unit - counted per turn and side.
+ */
+void SavedBattleGame::noteAiPanic(int victimId)
+{
+	const int key = getTurn() * 8 + (int)getSide();
+	auto &p = _aiPanics[victimId];
+	if (p.first != key)
+	{
+		p = std::make_pair(key, 0);
+	}
+	++p.second;
+}
+
+/**
+ * How many psi panics landed on the unit this turn and side.
+ */
+int SavedBattleGame::aiPanics(int victimId) const
+{
+	auto it = _aiPanics.find(victimId);
+	return it != _aiPanics.end() && it->second.first == getTurn() * 8 + (int)getSide() ? it->second.second : 0;
 }
 
 /**
@@ -2683,8 +3149,7 @@ bool SavedBattleGame::eyesOnTarget(UnitFaction faction, BattleUnit* unit)
 	{
 		if (bu->getFaction() != faction) continue;
 
-		auto* vis = bu->getVisibleUnits();
-		if (std::find(vis->begin(), vis->end(), unit) != vis->end()) return true;
+		if (AiProbe::upstreamSees(bu, unit, 4)) return true; // UPSTREAM_VIS (bench, upstream 613ec4a28)
 		// aliens know the location of all XCom agents sighted by all other aliens due to sharing locations over their space-walkie-talkies
 	}
 

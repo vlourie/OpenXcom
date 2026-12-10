@@ -30,6 +30,9 @@
 #include "../Mod/Mod.h"
 #include "../Engine/Sound.h"
 #include "../Engine/RNG.h"
+#include "../Engine/HdFx.h"
+#include "../Engine/HdGentle.h"
+#include "../Engine/SurfaceSet.h"
 #include "../Mod/Armor.h"
 #include "../Mod/RuleItem.h"
 #include "../Engine/Options.h"
@@ -37,8 +40,37 @@
 #include "Camera.h"
 #include "Explosion.h"
 #include "BattlescapeState.h"
+#include "AiProbe.h"
 #include "../Savegame/BattleUnitStatistics.h"
 #include "../fmath.h"
+
+namespace
+{
+/// R2 O3 G2: an arc without the scatter reaches the target - as the first loop of Projectile::calculateThrow (the same aim points
+/// and test), no random numbers.
+bool r2IdealArc(OpenXcom::SavedBattleGame *save, OpenXcom::BattleAction &action)
+{
+	using namespace OpenXcom;
+	TileEngine *te = save->getTileEngine();
+	const Position origin = te->getOriginVoxel(action, 0);
+	bool forced = false;
+	const std::vector<Position> targets = te->getArcTargetVoxels(action, &forced);
+	if (forced)
+	{
+		return true;
+	}
+	double curvature = 0;
+	int test = V_OUTOFBOUNDS;
+	for (const auto &pos : targets)
+	{
+		if (te->validateThrow(action, origin, pos, save->getDepth(), &curvature, &test, forced))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+}
 
 namespace OpenXcom
 {
@@ -85,6 +117,25 @@ void ProjectileFlyBState::init()
 		return;
 	}
 
+	// R2: the AI's grenade preparation (prime + 4 TU to draw it) is charged here, when the throw really starts, not in
+	// think(); it is checked together with the throw and not charged for a throw that never began (AiProbe::primeSet - think_r2 only)
+	RuleItemUseCost prepCost;
+	bool prepDue = false;
+	if (_range == 0 && _action.type == BA_THROW && AiProbe::primeTake(_action.actor->getId(), weapon))
+	{
+		prepCost = _action.actor->getActionTUs(BA_PRIME, weapon);
+		prepCost.Time += 4;
+		prepDue = true;
+		BattleActionCost total(_action.actor);
+		total += prepCost;
+		total += _action;
+		if (!total.haveTU(&_action.result))
+		{
+			_parent->popState();
+			return;
+		}
+	}
+
 	//test TU only on first lunch waypoint or normal shoot
 	if (_range == 0 && !_action.haveTU(&_action.result))
 	{
@@ -93,6 +144,11 @@ void ProjectileFlyBState::init()
 	}
 
 	_unit = _action.actor;
+	// step 5 G2 (L2S5), R2: the enemy unit's throw begins at this cell (before the -24 shift below)
+	if (_action.type == BA_THROW && _unit->getAIModule() && AiProbe::r2Foe(_unit))
+	{
+		_unit->getAIModule()->throwStart(_action.target);
+	}
 
 	bool reactionShoot = _unit->getFaction() != _parent->getSave()->getSide();
 	if (_action.type != BA_THROW)
@@ -150,6 +206,10 @@ void ProjectileFlyBState::init()
 	case BA_THROW:
 		if (!validThrowRange(&_action, _parent->getTileEngine()->getOriginVoxel(_action, 0), _parent->getSave()->getTile(_action.target), _parent->getSave()->getDepth()))
 		{
+			if (_unit->getAIModule() && AiProbe::r2Foe(_unit))
+			{
+				_unit->getAIModule()->throwFailed(); // step 5 G2 (L2S5)
+			}
 			// out of range
 			_action.result = "STR_OUT_OF_RANGE";
 			_parent->popState();
@@ -394,12 +454,22 @@ void ProjectileFlyBState::init()
 	if (createNewProjectile())
 	{
 		auto* conf = weapon->getActionConf(_action.type);
-		if (_parent->getMap()->isAltPressed() || (conf && !conf->followProjectiles))
+
+		const bool byAltPressed = _parent->getMap()->isAltPressed();
+		const bool byRules = conf && !conf->followProjectiles;
+		const bool byOptions = (HdGentle::traceProjectiles() >= 2) || (_unit->getFaction() == UnitFaction::FACTION_PLAYER && HdGentle::traceProjectiles() == 1);
+
+		if (byAltPressed || byRules || byOptions)
 		{
 			// temporarily turn off camera following projectiles to prevent annoying flashing effects (e.g. on minigun-like weapons)
 			_parent->getMap()->setFollowProjectile(false);
 		}
+
 		if (_range == 0) _action.spendTU();
+		if (prepDue)
+		{
+			_unit->spendCost(prepCost);
+		}
 		_parent->getMap()->setCursorType(CT_NONE);
 		_parent->getMap()->getCamera()->stopMouseScrolling();
 		_parent->getMap()->disableObstacles();
@@ -415,6 +485,28 @@ void ProjectileFlyBState::init()
  * calculating its trajectory.
  * @return True, if the projectile was successfully created.
  */
+/**
+ * HD render: the muzzle flash of the shot, in the HD modes and only for a shooter the player can see.
+ * Pictures only: no timing, no random numbers.
+ * @param origin The voxel the projectile leaves from.
+ */
+void ProjectileFlyBState::hdMuzzle(Position origin)
+{
+	Map *map = _parent->getMap();
+	if (!Options::oxceHdFx || map->getHdMode() == HD_MODE_NEAREST || !(_unit->getFaction() == FACTION_PLAYER || _unit->getVisible()))
+	{
+		return;
+	}
+	const RuleItem *ammoRule = _ammo->getRules();
+	const std::string clip = HdFx::flashClip(_action.weapon->getRules(), ammoRule, _unit->getDirection());
+	if (clip.empty())
+	{
+		return;
+	}
+	const Surface *hitFrame = _parent->getMod()->getSurfaceSet("SMOKE.PCK")->getFrame(ammoRule->getHitAnimation());
+	HdFx::spawn(HdFx::colour(clip, hitFrame, map->getPalette()), origin, _action.weapon->getId());
+}
+
 bool ProjectileFlyBState::createNewProjectile()
 {
 	++_action.autoShotCounter;
@@ -465,6 +557,7 @@ bool ProjectileFlyBState::createNewProjectile()
 	{
 		accuracyDivider = 200.0;
 	}
+	AiProbe::shotDivider(_parent->getSave(), _unit, accuracyDivider);
 
 	BattleActionAttack attack = BattleActionAttack::GetAferShoot(_action, _ammo);
 	if (_action.type == BA_THROW)
@@ -496,6 +589,11 @@ bool ProjectileFlyBState::createNewProjectile()
 			delete projectile;
 			_parent->getMap()->setProjectile(0);
 			_action.result = "STR_UNABLE_TO_THROW_HERE";
+			// R2 O3 G2: remembered as failed only when no arc without the scatter exists (the geometry refused it, not the dice)
+			if (_unit->getAIModule() && AiProbe::r2Foe(_unit) && !r2IdealArc(_parent->getSave(), _action))
+			{
+				_unit->getAIModule()->throwFailed(); // step 5 G2 (L2S5)
+			}
 			_action.clearTU();
 			_parent->popState();
 			return false;
@@ -517,6 +615,7 @@ bool ProjectileFlyBState::createNewProjectile()
 			{
 				_parent->getMod()->getSoundByDepth(_parent->getDepth(), _action.weapon->getRules()->getFireSound())->play(-1, _parent->getMap()->getSoundAngle(_unit->getPosition()));
 			}
+			hdMuzzle(projectile->getPosition(0));
 			if (_action.type != BA_LAUNCH)
 			{
 				_action.weapon->spendAmmoForAction(_action.type, _parent->getSave());
@@ -553,12 +652,13 @@ bool ProjectileFlyBState::createNewProjectile()
 			// and we have a lift-off
 			if (_ammo->getRules()->getFireSound() != Mod::NO_SOUND)
 			{
-				_parent->getMod()->getSoundByDepth(_parent->getDepth(), _ammo->getRules()->getFireSound())->play(-1, _parent->getMap()->getSoundAngle(projectile->getOrigin()));
+				_parent->getMod()->getSoundByDepth(_parent->getDepth(), _ammo->getRules()->getFireSound())->playShot(_parent->getMap()->getSoundAngle(projectile->getOrigin()));
 			}
 			else if (_action.weapon->getRules()->getFireSound() != Mod::NO_SOUND)
 			{
-				_parent->getMod()->getSoundByDepth(_parent->getDepth(), _action.weapon->getRules()->getFireSound())->play(-1, _parent->getMap()->getSoundAngle(projectile->getOrigin()));
+				_parent->getMod()->getSoundByDepth(_parent->getDepth(), _action.weapon->getRules()->getFireSound())->playShot(_parent->getMap()->getSoundAngle(projectile->getOrigin()));
 			}
+			hdMuzzle(projectile->getPosition(0));
 			if (_action.type != BA_LAUNCH)
 			{
 				_action.weapon->spendAmmoForAction(_action.type, _parent->getSave());
@@ -692,9 +792,26 @@ void ProjectileFlyBState::think()
 				else
 				{
 					_parent->dropItem(pos, _action.weapon);
+					if (Options::oxceCatchThrown)
+					{
+						// XP-000208: a comrade standing where it fell takes it into a free hand (off by default)
+						_parent->catchThrownItem(_unit, _action.weapon);
+					}
 					if (_unit->getFaction() != FACTION_PLAYER && ruleItem->isGrenadeOrProxy())
 					{
-						_parent->getTileEngine()->setDangerZone(pos, ruleItem->getExplosionRadius(attack), _action.actor);
+						if (_unit->getAIModule() && AiProbe::r2Foe(_unit) && ruleItem->getDamageType()->ToHealth <= 0.0f)
+						{
+							// R2 O3 A10: a blast that does not hurt health (smoke, EMP, stun) marks only its epicentre, as OXCE does in effect
+							Tile *r2Epicentre = _parent->getSave()->getTile(pos);
+							if (r2Epicentre)
+							{
+								r2Epicentre->setDangerous(true);
+							}
+						}
+						else
+						{
+							_parent->getTileEngine()->setDangerZone(pos, ruleItem->getExplosionRadius(attack), _action.actor);
+						}
 					}
 				}
 			}
@@ -736,12 +853,15 @@ void ProjectileFlyBState::think()
 						offset = -2;
 					}
 
-					_parent->statePushFront(new ExplosionBState(
+					ExplosionBState *hitBurst = new ExplosionBState(
 						_parent, _parent->getMap()->getProjectile()->getLastPositions(offset),
 						attack, 0,
 						noMoreShotsToShoot(),
 						shotgun ? 0 : _range + _parent->getMap()->getProjectile()->getDistance()
-					));
+					);
+					// where the bullet came from, for the direction of its blood (Options::oxceHdBloodSpray, XP-000298): a voxel twelve steps back
+					hitBurst->setHdFrom(_parent->getMap()->getProjectile()->getPosition(offset - 12));
+					_parent->statePushFront(hitBurst);
 
 					if (_projectileImpact == V_UNIT)
 					{
@@ -761,7 +881,7 @@ void ProjectileFlyBState::think()
 						Position originalTarget = _targetVoxel;
 
 						int i = 1;
-						while (i != _ammo->getRules()->getShotgunPellets())
+						while (i < _ammo->getRules()->getShotgunPellets())
 						{
 							if (behaviorType == 1)
 							{
@@ -816,7 +936,26 @@ void ProjectileFlyBState::think()
 										power = _ammo->getRules()->getPowerBonus(attack) - _ammo->getRules()->getPowerRangeReduction(proj->getDistance());
 									}
 									_parent->getMap()->getExplosions()->push_back(explosion);
+									// HD render: each pellet gets the combat effect of what it lands on (read only, before and after the hit)
+									const Position hdAt = proj->getPosition(offset);
+									const Tile *hdTile = _parent->getSave()->getTile(hdAt.toTile());
+									const BattleUnit *hdUnit = hdTile ? hdTile->getOverlappingUnit(_parent->getSave()) : nullptr;
+									const int hdHealthBefore = hdUnit ? hdUnit->getHealth() : 0;
+									const int hdStunBefore = hdUnit ? hdUnit->getStunlevel() : 0;
 									_parent->getSave()->getTileEngine()->hit(attack, proj->getPosition(offset), power, _ammo->getRules()->getDamageType());
+									const bool hdOnUnit = secondaryImpact == V_UNIT && hdUnit;
+									const bool hdArmorHeld = hdOnUnit && hdUnit->getHealth() == hdHealthBefore && hdUnit->getStunlevel() == hdStunBefore;
+									explosion->setHdFx(HdFx::hitClip(_ammo->getRules(), hdOnUnit, hdUnit, hdArmorHeld, hdTile, hdAt.z));
+									if (Options::oxceHdBloodColor && hdOnUnit)
+									{
+										explosion->setHdBlood(HdFx::bloodRgb(hdUnit->getArmor()));      // XP-000366
+									}
+									// the blood of a pellet that took health flies on along its way (Options::oxceHdBloodSpray, XP-000298): a voxel twelve steps back
+									if (Options::oxceHdBloodSpray && hdOnUnit && hdUnit->getHealth() < hdHealthBefore)
+									{
+										const int hdLoss = HdFx::lossPercent(hdUnit, hdHealthBefore - hdUnit->getHealth());
+										explosion->setHdSpray(proj->getPosition(offset - 12), hdLoss, HdFx::hitHash(hdAt, hdLoss));
+									}
 
 									//do not work yet
 //									if (_ammo->getRules()->getExplosionRadius(_unit) != 0)
@@ -922,6 +1061,11 @@ bool ProjectileFlyBState::validThrowRange(BattleAction *action, Position origin,
  */
 int ProjectileFlyBState::getMaxThrowDistance(int weight, int strength, int level)
 {
+	if (strength <= 0)
+	{
+		// a unit with no strength (there are such in the rules) throws nowhere; the formula below would divide by it
+		return 0;
+	}
 	double curZ = level + 0.5;
 	double dz = 1.0;
 	int dist = 0;
@@ -962,6 +1106,20 @@ void ProjectileFlyBState::setOriginVoxel(const Position& pos)
 void ProjectileFlyBState::targetFloor()
 {
 	_targetFloor = true;
+}
+
+/**
+ * The voxel a segment of a guided launch is aimed at, before the drift.
+ * @param target The waypoint's tile.
+ * @param floor Two waypoints on one tile: aim at the floor.
+ */
+Position ProjectileFlyBState::launchTargetVoxel(Position target, bool floor)
+{
+	Position voxel = target.toVoxel() + TileEngine::voxelTileCenter;
+	// launched missiles with two waypoints placed on the same tile: target the floor;
+	// otherwise they go slightly higher than the middle.
+	voxel.z += floor ? -10 : 4;
+	return voxel;
 }
 
 void ProjectileFlyBState::projectileHitUnit(Position pos)

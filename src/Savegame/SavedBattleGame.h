@@ -50,6 +50,14 @@ class HitLog;
 enum HitLogEntryType : int;
 struct BattlescapeTally;
 
+/// Building collapse pilot: a building found when the map was made - model name, block offset, model fingerprint.
+struct CollapsePilotEntry
+{
+	std::string model;
+	Position at;
+	std::string sig;
+};
+
 /**
  * The battlescape data that gets written to disk when the game is saved.
  * A saved game holds all the variable info in a game like mapdata,
@@ -77,6 +85,9 @@ private:
 	std::vector<MapDataSet*> _mapDataSets;
 	std::vector<Tile> _tiles;
 	BattleUnit *_selectedUnit, *_undoUnit, *_lastSelectedUnit;
+	/// I1 (L2M2), R2: the enemy unit that left the selection (died, fell, converted) - the traversal goes on after its place
+	BattleUnit *_resumeAfter = nullptr;
+	int _resumeTurn = -1, _resumeSide = -1;
 	std::vector<Node*> _nodes;
 	std::vector<BattleUnit*> _units;
 	std::vector<BattleItem*> _items, _deleted;
@@ -88,6 +99,8 @@ private:
 	std::string _reinforcementsDeployment, _reinforcementsRace;
 	int _reinforcementsItemLevel;
 	std::map<std::string, int> _reinforcementsMemory;
+	/// Step 1 H1 (L2S1), R2: psi panics landed on a unit - its id -> (turn * 8 + side, how many); not saved.
+	std::map<int, std::pair<int, int>> _aiPanics;
 	std::vector< std::vector<int> > _reinforcementsBlocks;
 	std::vector< std::vector<std::string> > _flattenedMapTerrainNames;
 	std::vector< std::vector<std::string> > _flattenedMapBlockNames;
@@ -102,6 +115,8 @@ private:
 	bool _debugMode, _bughuntMode;
 	bool _aborted;
 	bool _baseCraftInventory = false;
+	/// Read from a save, loadMapResources() not called yet: the map data sets in the list are not this battle's to unload
+	bool _mapDataPending = false;
 	int _itemId;
 	EscapeType _vipEscapeType;
 	int _vipSurvivalPercentage, _vipsSaved, _vipsLost, _vipsWaitingOutside, _vipsSavedScore, _vipsLostScore, _vipsWaitingOutsideScore;
@@ -127,6 +142,8 @@ private:
 	int _toggleBrightness;
 	bool _togglePersonalLightTemp = false, _toggleNightVisionTemp = false;
 	int _toggleBrightnessTemp = 0, _toggleNightVisionColorTemp = 0;
+	int _collapsePilotVersion = 0;
+	std::vector<CollapsePilotEntry> _collapsePilot;
 	std::string _hiddenMovementBackground;
 	HitLog *_hitLog;
 	ScriptValues<SavedBattleGame> _scriptValues;
@@ -135,6 +152,9 @@ private:
 	/// Run newTurnUnit and newTurnItem scripts
 	void newTurnUpdateScripts();
 public:
+	/// Lua: the tags, the same ones the script reads.
+	const ScriptValues<SavedBattleGame> &getScriptValuesRaw() const { return _scriptValues; }
+	void luaSetTag(ScriptTag<SavedBattleGame> tag, int val) { _scriptValues.set(tag, val); }
 	/// Creates a new battle save, based on the current generic save.
 	SavedBattleGame(Mod *rule, Language *lang, bool isPreview = false);
 	/// Cleans up the saved game.
@@ -418,6 +438,8 @@ public:
 	int getAnimFrame() const;
 	/// Increase animation frame.
 	void nextAnimFrame();
+	/// Sets animation frame (HD render test: deterministic frame capture).
+	void setAnimFrame(int frame) { _animFrame = frame; }
 	/// Sets debug mode.
 	void setDebugMode();
 	void revealMap();
@@ -429,6 +451,8 @@ public:
 	bool getBughuntMode() const;
 	/// Load map resources.
 	void loadMapResources(Mod *mod);
+	/// Gives up the map data sets before this battle is deleted, unloading those the other battle does not use.
+	void releaseMapData(const SavedBattleGame *keeper);
 	/// Resets tiles units are standing on
 	void resetUnitTiles();
 	/// Add item to delete list.
@@ -454,6 +478,8 @@ public:
 	BattleItem *createTempItem(const RuleItem *rule);
 	/// Create new temporary unit.
 	BattleUnit *createTempUnit(const Unit *rules, UnitFaction faction, int nextUnitId = -1);
+	/// Puts a new unit on the map, the way of an item's spawnUnit. Null when it has no place there; `direction` below 0 is a random one.
+	BattleUnit *placeNewUnit(const Unit *rules, UnitFaction faction, Position position, int checkDirection, int direction, BattleUnit *owner);
 	/// Converts a unit into a unit of another type.
 	BattleUnit *convertUnit(BattleUnit *unit);
 
@@ -473,6 +499,14 @@ public:
 	Node *getSpawnNode(int nodeRank, BattleUnit *unit);
 	/// Gets a patrol node.
 	Node *getPatrolNode(bool scout, BattleUnit *unit, Node *fromNode);
+	/// R2: the enemy's patrol node - a safe place under every tile of the unit, not the node in avoid.
+	Node *getPatrolNode(bool scout, BattleUnit *unit, Node *fromNode, Node *avoid);
+	/// Is a patrol place free of fire (and, for aliens, of grenade blasts) under every tile of the unit?
+	bool isPatrolPlaceSafe(const BattleUnit *unit, Position pos) const;
+	/// Step 1 H1 (L2S1): a psi panic landed on the unit (by its id) - counted per turn and side.
+	void noteAiPanic(int victimId);
+	/// How many psi panics landed on the unit this turn and side.
+	int aiPanics(int victimId) const;
 	/// Carries out new turn preparations.
 	void prepareNewTurn();
 	/// Revives unconscious units (health check).
@@ -647,6 +681,11 @@ public:
 	int getToggleBrightness() const { return _toggleBrightness; }
 	/// sets brightness toggle
 	void setToggleBrightness(int toggleBrightness) { _toggleBrightness = toggleBrightness; }
+	/// Building collapse pilot (oxceCollapse): format of the building list, 0 - no list yet, -1 - list without a version.
+	int getCollapsePilotVersion() const { return _collapsePilotVersion; }
+	void setCollapsePilotVersion(int version) { _collapsePilotVersion = version; }
+	/// Building collapse pilot: the buildings found when the map was made.
+	std::vector<CollapsePilotEntry> &getCollapsePilot() { return _collapsePilot; }
 
 	/// sets final value for personal light toggle (for scripts)
 	void setTogglePersonalLightTemp(bool togglePersonalLight) { _togglePersonalLightTemp = togglePersonalLight; }

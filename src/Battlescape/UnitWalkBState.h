@@ -45,6 +45,10 @@ private:
 	bool _fallingWhenStopped = false;
 
 	bool _beforeFirstStep;
+	/// R2: where and with how many TU the walk began, and whether its abort was already counted.
+	Position _walkStartPos;
+	int _walkStartTu = -1;
+	bool _abortCounted = false;
 	/// Handles some calculations when the path is finished.
 	void postPathProcedures();
 	/// Handles some calculations when the walking is finished.

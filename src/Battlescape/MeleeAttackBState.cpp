@@ -24,6 +24,7 @@
 #include "Map.h"
 #include "Camera.h"
 #include "AIModule.h"
+#include "AiProbe.h"
 #include "../Savegame/Tile.h"
 #include "../Savegame/SavedBattleGame.h"
 #include "../Savegame/BattleUnit.h"
@@ -109,12 +110,29 @@ void MeleeAttackBState::init()
 		}
 	}
 
+	// R2: the enemy's target is the unit on the tile of the approved action (the planner's own _aggroTarget only when that
+	// tile holds nobody), and it is looked up before the time units are spent
+	const bool fixTarget = terrainMeleeTilePart == 0 && AiProbe::r2Foe(_unit);
+	if (fixTarget)
+	{
+		AIModule *aiPre = _unit->getAIModule();
+		BattleUnit *onTile = _parent->getSave()->getTile(_action.target)->getUnit();
+		const bool aiTurn = _unit->getFaction() == _parent->getSave()->getSide() && _unit->getFaction() != FACTION_PLAYER && _parent->_debugPlay == false;
+		_target = onTile ? onTile : (aiTurn && aiPre ? aiPre->getTarget() : 0);
+		if (!_target)
+		{
+			_parent->popState();
+			return;
+		}
+	}
+
 	//spend TU
 	if (!_action.spendTU(&_action.result))
 	{
 		_parent->popState();
 		return;
 	}
+	AiProbe::postWalkMelee(_unit);
 
 	// terrain melee
 	if (terrainMeleeTilePart > 0)
@@ -126,7 +144,7 @@ void MeleeAttackBState::init()
 
 	AIModule *ai = _unit->getAIModule();
 
-	if (_unit->getFaction() == _parent->getSave()->getSide() &&
+	if (!fixTarget && _unit->getFaction() == _parent->getSave()->getSide() &&
 		_unit->getFaction() != FACTION_PLAYER &&
 		_parent->_debugPlay == false &&
 		ai && ai->getTarget())
@@ -145,6 +163,8 @@ void MeleeAttackBState::init()
 
 	int height = _target->getFloatHeight() + (_target->getHeight() / 2) - _parent->getSave()->getTile(_action.target)->getTerrainLevel();
 	_voxel = _action.target.toVoxel() + Position(8, 8, height);
+	// a target on a raised tile of the top level (rock, crate) sticks out above the map: aim at the topmost voxel instead
+	_voxel.z = std::min<int>(_voxel.z, _parent->getSave()->getMapSizeZ() * Position::TileZ - 1);
 
 	if (!_parent->getSave()->getTile(_voxel.toTile()))
 	{

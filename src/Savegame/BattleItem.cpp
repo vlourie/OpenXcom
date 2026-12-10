@@ -161,7 +161,10 @@ void BattleItem::save(YAML::YamlNodeWriter writer, const ScriptGlobal *shared) c
 	}
 	if (_tile)
 		writer.write("position", _tile->getPosition());
-	if (_ammoQuantity || _rules->isAmmoRechargeable()) // To consider: maybe it would be better to just always write also zero?
+	// A missing key reads as the constructor's value, the full clip. So an empty clip is written too: a built-in weapon
+	// with a clip of its own is not removed when emptied (SavedBattleGame::removeItem keeps special weapons) and a save
+	// and a load would hand it back loaded. Other items with a clip are removed at zero, their saves don't change.
+	if (_ammoQuantity || _rules->getClipSize() != 0 || _rules->isAmmoRechargeable())
 		writer.write("ammoqty", _ammoQuantity);
 	if (_ammoItem[0])
 		writer.write("ammoItem", _ammoItem[0]->getId());
@@ -879,6 +882,25 @@ const BattleItem *BattleItem::getAmmoForAction(BattleActionType action) const
 }
 
 /**
+ * "the action can be done now" as the executor decides it (the strict overload above),
+ * without its side effects. The const overload answers another question - "is there ammo, or can it recharge".
+ */
+bool BattleItem::haveAmmoForActionNow(BattleActionType action) const
+{
+	auto* conf = getActionConf(action);
+	if (!conf)
+	{
+		return false;
+	}
+	if (conf->ammoSlot == RuleItem::AmmoSlotSelfUse)
+	{
+		return true;
+	}
+	auto* ammo = getAmmoForSlot(conf->ammoSlot);
+	return ammo && ammo->getAmmoQuantity() >= conf->spendPerShot;
+}
+
+/**
  * Get ammo used by action.
  * @param action Battle Action done using this item.
  * @param message Error message if weapon don't have ammo.
@@ -1496,6 +1518,12 @@ void commonBattleItemAnimations(ScriptParserBase* parser)
 
 } // namespace
 
+const BattleItem::LuaApi &BattleItem::luaApi()
+{
+	static const LuaApi api = { &setFuseTimerScript, &setAmmoQuantityScript, &setHealQuantityScript, &setPainKillerQuantityScript, &setStimulantQuantityScript };
+	return api;
+}
+
 /**
  * Register BattleItem in script parser.
  * @param parser Script parser.
@@ -1717,6 +1745,7 @@ ModScript::TryMeleeAttackItemParser::TryMeleeAttackItemParser(ScriptGlobal* shar
 	"item",
 	"attacker",
 	"victim",
+	"is_same_faction",
 	"skill",
 	"attack_strength",
 	"defense_strength",
@@ -1736,8 +1765,10 @@ ModScript::TryMeleeAttackItemParser::TryMeleeAttackItemParser(ScriptGlobal* shar
 		"random.randomRange r 0 99;\n"
 		"sub melee_attack_success r;\n"
 		"add melee_attack_success attack_strength;\n"
-		"sub melee_attack_success defense_strength;\n"
-		"add melee_attack_success defense_strength_penalty;\n"
+		"if eq is_same_faction 0;\n"
+		"  sub melee_attack_success defense_strength;\n"
+		"  add melee_attack_success defense_strength_penalty;\n"
+		"end;\n"
 		"return melee_attack_success;\n"
 	);
 }
