@@ -337,6 +337,38 @@ std::vector<char> Pathfinding::closedTiles() const
 }
 
 /**
+ * R2 enemy's ambush (AIModule::setupAmbush_r2): the tiles the last calculate() closed when its A* ran out of open nodes. Every
+ * neighbour a closed node offered by a valid step (getTUCost) was closed already, put on the open list (and so closed, the list ended
+ * empty) or turned away for its cost while in no list; the A* notes those and a banned first step. With no ban and every node turned
+ * away closed later, the closed set holds the start and every tile one valid step from a closed tile - all the unit can reach from
+ * where it stands, in any order and under any cap; a tile outside has no path for the same unit, start and move type (the straight
+ * route takes only valid getTUCost steps). Empty when the last search found a path, did not run A*, banned a first step or left a
+ * node turned away for its cost unclosed.
+ * @return A flag per tile index, or empty.
+ */
+std::vector<char> Pathfinding::componentTiles() const
+{
+	std::vector<char> out;
+	if (_expanded == 0 || getStartDirection() != -1 || _refusedFirst)
+	{
+		return out;
+	}
+	for (const PathfindingNode *n : _costRefused)
+	{
+		if (!n->isChecked())
+		{
+			return out;
+		}
+	}
+	out.assign(_nodes.size(), 0);
+	for (size_t i = 0; i < _nodes.size(); ++i)
+	{
+		out[i] = _nodes[i].isChecked() ? 1 : 0;
+	}
+	return out;
+}
+
+/**
  * Calculates teleport destination.
  * @param unit Unit taking the path.
  * @param endPosition The position we want to reach.
@@ -375,6 +407,8 @@ bool Pathfinding::aStarPath(Position startPosition, Position endPosition, Battle
 	{
 		pn.reset();
 	}
+	_costRefused.clear(); // componentTiles: this search's own record
+	_refusedFirst = false;
 
 	// start position is the first one in our "open" list
 	PathfindingNode *start = getNode(startPosition);
@@ -412,7 +446,10 @@ bool Pathfinding::aStarPath(Position startPosition, Position endPosition, Battle
 		for (int direction = 0; direction < 10; direction++)
 		{
 			if (!_bannedFirst.empty() && currentNode == start && bannedFirst(direction))
+			{
+				_refusedFirst = true; // componentTiles
 				continue;
+			}
 			PathfindingStep r = getTUCost(currentPos, direction, _unit, missileTarget, bam);
 			if (r.cost.time == INVALID_MOVE_COST) // Skip unreachable / blocked
 				continue;
@@ -424,6 +461,8 @@ bool Pathfinding::aStarPath(Position startPosition, Position endPosition, Battle
 				continue;
 			if (AiProbe::r2Foe(_unit) && !pathCostFits(currentNode->getTUCost(missile), r.cost, r.penalty)) // R2: no wrap-around
 			{
+				if (!nextNode->inOpenSet())
+					_costRefused.push_back(nextNode); // componentTiles
 				continue;
 			}
 			_totalTUCost = currentNode->getTUCost(missile) + r.cost + r.penalty;
@@ -432,6 +471,10 @@ bool Pathfinding::aStarPath(Position startPosition, Position endPosition, Battle
 			{
 				nextNode->connect(_totalTUCost, currentNode, direction, endPosition);
 				openList.push(nextNode);
+			}
+			else if (!nextNode->inOpenSet())
+			{
+				_costRefused.push_back(nextNode); // componentTiles: over the cap
 			}
 		}
 	}

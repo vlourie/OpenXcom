@@ -1745,6 +1745,9 @@ void AIModule::setupAmbush_r2()
 		// be, then the map's order) and takes the first from which the target's way here gives a line; none - no ambush. No random
 		// numbers; the bench's AMB_BEST draw is not used with it
 		const bool b2 = foeFix() && !ambBest;
+		// R2 speed (I6): the enemy remembers NO_PATH as the bench memo does, by the exact rule (Pathfinding::componentTiles), always
+		// when the bench memo is off; a skipped search leaves the state of a failed one (settleWitness). Decisions as without it.
+		const bool o5 = b2 && memo == 0;
 		struct AmbCand { int score; int dist; int order; Position pos; int tus; std::vector<int> path; };
 		std::vector<AmbCand> cands;
 
@@ -1817,9 +1820,13 @@ void AIModule::setupAmbush_r2()
 						const auto end = _save->getPathfinding()->finalPositionFor(_aggroTarget, pos, BAM_NORMAL);
 						memoNoPath = !end || !enemyReach[_save->getTileIndex(*end)];
 					}
-					if (memoNoPath && memo == 1)
+					if (memoNoPath && (memo == 1 || o5))
 					{
 						AiProbe::ambushMemoNode(pos, true, false, ambushTUs, score, bestScore);
+						if (o5)
+						{
+							_save->getPathfinding()->settleWitness(_aggroTarget);
+						}
 						continue;
 					}
 					AiProbe::ambushMark();
@@ -1831,6 +1838,10 @@ void AIModule::setupAmbush_r2()
 					if (memoNoPath)
 					{
 						AiProbe::ambushMemoNode(pos, false, enemyPath, ambushTUs, score, bestScore);
+					}
+					else if (o5 && !enemyPath && enemyReach.empty())
+					{
+						enemyReach = _save->getPathfinding()->componentTiles();
 					}
 					else if (memo && !enemyPath && enemyReach.empty())
 					{

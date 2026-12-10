@@ -83,6 +83,10 @@ private:
 	int _expanded = 0;
 	/// The cap the last A* ran under (closedTiles).
 	int _searchCap = 0;
+	/// R2 enemy's ambush (componentTiles): the nodes the last A* turned away for their cost (the cap, the no-wrap check) while they
+	/// were in no list, and whether it banned a first step.
+	std::vector<const PathfindingNode*> _costRefused;
+	bool _refusedFirst = false;
 	/// REPEATED_BLOCKED_STEP_V1 (bench, AiProbe::blockedStepPlan): first steps calculate() must not take; empty but there
 	std::vector<int> _bannedFirst;
 	bool bannedFirst(int dir) const { return std::find(_bannedFirst.begin(), _bannedFirst.end(), dir) != _bannedFirst.end(); }
@@ -343,6 +347,10 @@ private:
 	/// nodes - every tile the unit can reach from where it stands under that search's costs; empty unless the last search failed
 	/// that way with every closed tile under half its cap. Read only; the next search overwrites the flags it reads.
 	std::vector<char> closedTiles() const;
+	/// R2 enemy's ambush: the tiles the last calculate() closed when its A* ran out of open nodes, banned no first step and closed
+	/// later every node it had turned away for its cost - then they are all the unit can reach from where it stands by the steps
+	/// getTUCost allows, whatever the order or the cap; empty otherwise. Read only.
+	std::vector<char> componentTiles() const;
 	/// REPEATED_BLOCKED_STEP_V1 (bench): the first steps the next calculate() calls must not take; empty clears.
 	void setBannedFirst(const std::vector<int> &dirs) { _bannedFirst = dirs; }
 	/// KNOWN_OCCUPANT_PATH_V1 (bench): the tiles of occupant are blocked for unit's paths (not for missiles) until the next
