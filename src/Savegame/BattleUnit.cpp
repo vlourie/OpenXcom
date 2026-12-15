@@ -1933,6 +1933,22 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 
 		setValueMax(_health, - std::get<toHealth>(args.data), std::min(overKillMinimum, _health), _stats.health); // `std::min` required because of script that could set `_health = -100`, if we do not have "overkill" `-100` become min value allowed by this line, if "overkill" then this line can go lower than this.
 
+		if (_health <= 0)
+		{
+			_deathCause = DeathCause::None;
+			if (!attack.attacker && !attack.weapon_item && !attack.damage_item)
+			{
+				switch (type->ResistType)
+				{
+				case DT_IN: _deathCause = DeathCause::Fire; break;
+				case DT_HE: _deathCause = DeathCause::Explosion; break;
+				case DT_SMOKE: _deathCause = DeathCause::Smoke; break;
+				case DT_ACID: _deathCause = DeathCause::Acid; break;
+				default: _deathCause = DeathCause::Other; break;
+				}
+			}
+		}
+
 		setValueMax(_mana, - std::get<toMana>(args.data), 0, _stats.mana);
 
 		setValueMax(_energy, - std::get<toEnergy>(args.data), 0, _stats.stamina);
@@ -2888,8 +2904,11 @@ void BattleUnit::prepareEnergy(int energy)
  */
 void BattleUnit::prepareHealth(int health)
 {
-	// suffer from fatal wounds
+	// Remember which step was lethal without rolling fire damage a second time.
+	const bool alive = _health > 0;
+	const bool recoveryLethal = alive && health <= -_health;
 	health -= getFatalWounds();
+	const bool woundsLethal = alive && health <= -_health;
 
 	// suffer from fire
 	if (!_hitByFire && _fire > 0)
@@ -2899,6 +2918,14 @@ void BattleUnit::prepareHealth(int health)
 	}
 
 	setValueMax(_health, health, -UnitStats::OverkillMultipler * _stats.health, _stats.health);
+	if (alive)
+	{
+		_deathCause = DeathCause::None;
+		if (_health <= 0)
+		{
+			_deathCause = recoveryLethal ? DeathCause::Other : (woundsLethal ? DeathCause::Bleeding : DeathCause::Fire);
+		}
+	}
 
 	// if unit is dead, AI state should be gone
 	if (_health <= 0 && _currentAIState)
@@ -4950,6 +4977,10 @@ void BattleUnit::convertToFaction(UnitFaction f)
 */
 void BattleUnit::kill()
 {
+	if (_health > 0)
+	{
+		_deathCause = DeathCause::Other;
+	}
 	_health = 0;
 }
 

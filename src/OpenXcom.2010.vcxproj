@@ -422,6 +422,7 @@
     <ClCompile Include="Battlescape\BattlescapeGenerator.cpp" />
     <ClCompile Include="Battlescape\BattlescapeMessage.cpp" />
     <ClCompile Include="Battlescape\BattlescapeState.cpp" />
+    <ClCompile Include="Battlescape\KillLog.cpp" />
     <ClCompile Include="Battlescape\BattleState.cpp" />
     <ClCompile Include="Battlescape\BriefingLightState.cpp" />
     <ClCompile Include="Battlescape\BriefingState.cpp" />
@@ -907,6 +908,7 @@
     <ClInclude Include="Battlescape\BattlescapeGenerator.h" />
     <ClInclude Include="Battlescape\BattlescapeMessage.h" />
     <ClInclude Include="Battlescape\BattlescapeState.h" />
+    <ClInclude Include="Battlescape\KillLog.h" />
     <ClInclude Include="Battlescape\BattleState.h" />
     <ClInclude Include="Battlescape\BriefingLightState.h" />
     <ClInclude Include="Battlescape\BriefingState.h" />

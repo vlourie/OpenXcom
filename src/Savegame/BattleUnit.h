@@ -79,6 +79,9 @@ public:
 	static void ScriptRegister(ScriptParserBase* parser);
 };
 
+/// Cause of the fatal hit, for display only. Never serialized or used for kill credit.
+enum class DeathCause { None, Bleeding, Fire, Explosion, Smoke, Acid, Collapse, Other };
+
 /**
  * Represents a moving unit in the battlescape, player controlled or AI controlled
  * it holds info about it's position, items carrying, stats, etc
@@ -106,6 +109,7 @@ private:
 	std::vector<BattleUnit *> _visibleUnits, _unitsSpottedThisTurn;
 	std::vector<Tile *> _visibleTiles;
 	std::unordered_set<Tile *> _visibleTilesLookup;
+	DeathCause _deathCause = DeathCause::None;
 	int _tu, _energy, _health, _morale, _stunlevel, _mana;
 	bool _kneeled, _floating, _dontReselect, _aiMedikitUsed;
 	bool _haveNoFloorBelow = false;
@@ -255,6 +259,8 @@ public:
 	void save(YAML::YamlNodeWriter writer, const ScriptGlobal *shared) const;
 	/// Gets the BattleUnit's ID.
 	int getId() const;
+	void setDeathCause(DeathCause cause) { _deathCause = cause; }
+	DeathCause getDeathCause() const { return _deathCause; }
 	/// Calculates the distance squared between the unit and a given position.
 	int distance3dToPositionSq(const Position& pos) const;
 	/// Calculates the distance squared between the unit and a given other unit.

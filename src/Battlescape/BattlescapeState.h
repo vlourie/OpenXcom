@@ -20,6 +20,7 @@
 #include "../Engine/State.h"
 #include "Position.h"
 
+#include <memory>
 #include <vector>
 #include <string>
 
@@ -29,6 +30,7 @@ namespace OpenXcom
 class Surface;
 class HdPanelToggle;
 class HdTurnMark;
+class KillLog;
 class Map;
 class ImageButton;
 class BattlescapeButton;
@@ -70,6 +72,7 @@ private:
 	int _aiProgress = 0;
 	/// Moves the panel and everything on it to `shift` base pixels below its place.
 	void movePanel(int shift);
+	std::unique_ptr<KillLog> _killLog;
 	Map *_map;
 	BattlescapeButton *_btnUnitUp, *_btnUnitDown, *_btnMapUp, *_btnMapDown, *_btnShowMap, *_btnKneel;
 	BattlescapeButton *_btnInventory, *_btnCenter, *_btnNextSoldier, *_btnNextStop, *_btnShowLayers, *_btnHelp;
@@ -144,6 +147,8 @@ public:
 	BattlescapeState();
 	/// Cleans up the Battlescape state.
 	~BattlescapeState();
+	void blit() override;
+	void recordCasualty(const BattleUnit *attacker, const BattleUnit &victim, const std::string &weapon, bool stunned);
 	/// Puts the palettes the battle's environment changed back; says whether there was anything to put back.
 	bool resetPalettes();
 	/// Puts the mod's palettes back whatever battle changed them.
