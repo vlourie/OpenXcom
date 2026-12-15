@@ -257,6 +257,9 @@
     <ClCompile Include="Battlescape\BattlescapeState.cpp">
       <Filter>Battlescape</Filter>
     </ClCompile>
+    <ClCompile Include="Battlescape\KillLog.cpp">
+      <Filter>Battlescape</Filter>
+    </ClCompile>
     <ClCompile Include="Battlescape\Map.cpp">
       <Filter>Battlescape</Filter>
     </ClCompile>
@@ -1506,6 +1509,9 @@
       <Filter>Engine</Filter>
     </ClInclude>
     <ClInclude Include="Battlescape\BattlescapeState.h">
+      <Filter>Battlescape</Filter>
+    </ClInclude>
+    <ClInclude Include="Battlescape\KillLog.h">
       <Filter>Battlescape</Filter>
     </ClInclude>
     <ClInclude Include="Battlescape\Map.h">

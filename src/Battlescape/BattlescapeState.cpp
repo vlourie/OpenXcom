@@ -25,6 +25,7 @@
 #include "Map.h"
 #include "Camera.h"
 #include "BattlescapeState.h"
+#include "KillLog.h"
 #include "AbortMissionState.h"
 #include "TileEngine.h"
 #include "ActionMenuState.h"
@@ -862,11 +863,44 @@ BattlescapeState::BattlescapeState() :
 	_gameTimer = new Timer(DEFAULT_ANIM_SPEED, true);
 	_gameTimer->onTimer((StateHandler)&BattlescapeState::handleState);
 
+	// BattlescapeGame can already report casualties during construction.
+	if (const auto *rules = _game->getMod()->getInterface("killLog", false))
+	{
+		if (const auto *style = rules->getElementOptional("feed"))
+		{
+			_killLog = std::make_unique<KillLog>(_game, *style);
+		}
+	}
 	_battleGame = new BattlescapeGame(_save, this);
 
 	_barHealthColor = _barHealth->getColor();
 }
 
+void BattlescapeState::recordCasualty(const BattleUnit *attacker, const BattleUnit &victim, const std::string &weapon, bool stunned)
+{
+	if (_killLog)
+	{
+		_killLog->record(attacker, victim, weapon, stunned);
+	}
+}
+
+void BattlescapeState::blit()
+{
+	State::blit();
+	if (_killLog)
+	{
+		auto *screen = _game->getScreen()->getSurface();
+		int right = screen->w;
+		for (auto *button : {_btnLaunch, _btnPsi, _btnSpecial, _btnSkills})
+		{
+			if (button->getVisible())
+			{
+				right = std::min(right, button->getX());
+			}
+		}
+		_killLog->blit(screen, _palette, right);
+	}
+}
 
 /**
  * Deletes the battlescapestate.

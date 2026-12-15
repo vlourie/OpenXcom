@@ -93,6 +93,7 @@ set ( battlescape_src
   Battlescape/BattlescapeGenerator.cpp
   Battlescape/BattlescapeMessage.cpp
   Battlescape/BattlescapeState.cpp
+  Battlescape/KillLog.cpp
   Battlescape/BattleState.cpp
   Battlescape/BriefingLightState.cpp
   Battlescape/BriefingState.cpp
