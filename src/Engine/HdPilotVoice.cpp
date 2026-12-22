@@ -135,24 +135,6 @@ const Soldier *speaker(const Craft *craft)
 	return nullptr;
 }
 
-/// The set of a soldier type; three types share a voice and its files (tools/sfx/gen_pilot_types.py, ALIAS).
-std::string typeSet(const std::string &type)
-{
-	if (type == "STR_SOLDIER_S")
-	{
-		return "STR_SOLDIER";
-	}
-	if (type == "STR_SOLDIER_V")
-	{
-		return "STR_SOLDIER_M";
-	}
-	if (type == "STR_SOLDIER_PUREBLOOD")
-	{
-		return "STR_SOLDIER_SLAVE";
-	}
-	return type;
-}
-
 /// The voice sets of a fighter, the first with files speaks: "dog" for the Piratez dogs, else "<class>_<type>",
 /// for men then "<class>_male"; none and the class set itself speaks.
 /// Men are told by the soldier type, not by getGender(): in Piratez the gender of a gal only picks her look set
@@ -170,7 +152,7 @@ std::vector<std::string> setsOf(const Soldier *soldier, const std::string &kind)
 		sets.push_back("dog");
 		return sets;
 	}
-	sets.push_back(kind + "_" + typeSet(type));
+	sets.push_back(kind + "_" + type);
 	if (type == "STR_SOLDIER_SLAVE" || type == "STR_SOLDIER_HERO" || type == "STR_SOLDIER_PUREBLOOD")
 	{
 		sets.push_back(kind + "_male");
