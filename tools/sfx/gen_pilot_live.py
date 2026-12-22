@@ -5,16 +5,16 @@
 близко к тексту (CLOSE_LIVE); в вопросах сперва дубли с подъёмом тона в конце (RISE_MIN). Нет ни одного годного - ещё 6
 дублей один раз.
 
-Голоса и типы - из записи установленного (art/sfx/pilot_types/report.tsv), а не из рулсета: таблица рулсета с тех пор
-разошлась (S, V, SLAVE получили свои голоса), а здесь меняется только подача уже стоящих наборов. Мужские и нелюди не
-трогаются, прежние записи art/sfx/pilot_types остаются (откат - собрать без --live).
+Голоса и типы - из записи установленного (art/sfx/pilot_types/report.tsv), а не из рулсета: здесь меняется только подача
+уже записанных наборов. С 22.12 таблица снова та же, что в рулсете (S, V, SLAVE - V158, V159, V173, Vitali 19.12).
+Мужские и нелюди не трогаются, прежние записи art/sfx/pilot_types остаются (откат - собрать без --live).
 
 Выход: art/sfx/pilot_types_live/<V###>/<ru|en>/<файл>.t<N>.wav, state.json (продолжение с места). В мод ставит
 build_pilot_voices.py --types --live --approval "...".
 
     py -3 tools/sfx/gen_pilot_live.py --list              голоса и реплики, без видеокарты
 Запись - только через очередь видеокарты, интерпретатор VoiceFactory абсолютным путём (R-097):
-    py -3 tools/gpuq.py add --name pilot-live-500 --prio 2 --preemptible -- D:/VoiceFactory/runtime/venv/Scripts/python.exe E:/OpenXCom/tools/sfx/gen_pilot_live.py
+    py -3 tools/gpuq.py add --name pilot-live-500 --prio 2 --preemptible -- I:/VoiceFactory/runtime/venv/Scripts/python.exe E:/OpenXCom/tools/sfx/gen_pilot_live.py
 """
 import argparse
 import json

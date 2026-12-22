@@ -3,3 +3,5 @@ Ufopaedia 18+: tip #107 has a picture in the original's manner, without the meta
 Ufopaedia, Academy medic: a face with blond hair again instead of a red blotch, as in the original (ticket XP-000642).
 "Mysterious island" beach: the surf no longer pulses or breaks into tiles - the shoreline is as in the original and only the water moves in the animation; the sand is flat, without a bump on every tile (ticket XP-000640).
 Ufopaedia: 18 more articles where the girls are naked in the original - in the normal HD the clothing stays, while faces and hair are now drawn as in the original.
+Ufopaedia, "Reticulan Peon" and "VIP: Wargirl": drawn pictures in the original's manner instead of photographic ones (tickets XP-000645, 650).
+Beaches: the strip of sand along the grass is flat too, without bumps - the same sand as on the rest of the beach.

@@ -2,7 +2,7 @@
 сценария docs/research/voice-script-pilots.md на двух языках голосом типа. Таблица тип -> голос - из пробы
 (pilot_types_probe.build_table), опорный голос, подача и ворота дублей - те же. Женские типы читают тексты V901 и V902,
 мужские и нелюди - V903 и V904 (как в пробе; у нелюдей и в боевых репликах мужской род). Общие реплики воздуха и земли
-(9 из 60) пишутся один раз; три пары типов с одним голосом (ALIAS) пишутся один раз, движок берёт набор пары.
+(9 из 60) пишутся один раз. Типы с общим голосом (ALIAS, сейчас таких нет) пишутся один раз на пару.
 
 Проходы: запись -> выбор дубля распознаванием -> дубли слабым репликам (распознаны ниже RECOGNIZED, вне полосы, длинные) ->
 выбор среди них. Выход - art/sfx/pilot_types/<V###>/<ru|en>/*.wav, state.json (продолжение с места), report.tsv.
@@ -10,7 +10,7 @@
 
     py -3 tools/sfx/gen_pilot_types.py --list             сколько реплик, без видеокарты и VoiceFactory
 Запись - только через очередь видеокарты, интерпретатор VoiceFactory абсолютным путём (R-097):
-    py -3 tools/gpuq.py add --name pilot-types --prio 2 --preemptible -- D:/VoiceFactory/runtime/venv/Scripts/python.exe E:/OpenXCom/tools/sfx/gen_pilot_types.py
+    py -3 tools/gpuq.py add --name pilot-types --prio 2 --preemptible -- I:/VoiceFactory/runtime/venv/Scripts/python.exe E:/OpenXCom/tools/sfx/gen_pilot_types.py
 """
 import argparse
 import hashlib
@@ -27,8 +27,9 @@ import pilot_types_probe as P                        # noqa: E402  (только
 ROOT = HERE.parents[1]
 OUT = ROOT / "art/sfx/pilot_types"
 VOICEPACK = ROOT / "art/sfx/voicepack"
-# у этих типов в паке нет другого голоса: набор один на пару, те же имена в HdPilotVoice.cpp (typeSet)
-ALIAS = {"STR_SOLDIER_S": "STR_SOLDIER", "STR_SOLDIER_V": "STR_SOLDIER_M", "STR_SOLDIER_PUREBLOOD": "STR_SOLDIER_SLAVE"}
+# тип -> тип, чей набор он берёт (общий голос). До 22.12 так жили S, V и PUREBLOOD; с голосами V158, V159, V173 в рулсете
+# у каждого типа свой набор (Vitali 19.12, круг 23). Появится пара - вписать сюда и вернуть typeSet в HdPilotVoice.cpp
+ALIAS = {}
 CARD = {"air": {"Ж": "V901", "М": "V903", "Н": "V903"}, "ground": {"Ж": "V902", "М": "V904", "Н": "V904"}}
 LANGS = ("ru", "en")
 TAKES_GOOD, TAKES_MAX, FIX_MORE = 2, 3, 4            # годных дублей до остановки, дублей не больше, ещё слабой реплике
