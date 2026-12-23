@@ -11,4 +11,6 @@ Forest: fallen logs and snags are redrawn - crisp bark and a clean edge instead 
 Wooden house walls: the planks run level along the whole row, without "ribs" where tiles meet; the top, the skirting and the windows are straight lines (ticket XP-000652).
 Polar map: the ice block and the crack are drawn in one piece, with no seams between tiles and at the original size (ticket XP-000653).
 Ufopaedia 18+, the hypno panel: the failed 18+ HD picture is removed - with 18+ on, the normal HD picture is shown (ticket XP-000646).
+Awards "Shellshocked", "Former Spy", "Thorny", "Amazon" and "Soft Target": holes and flat blotches in the dark areas are closed (ticket XP-000651).
+"Femme Fatale" award: the failed HD picture is removed, the original is shown (ticket XP-000651).
 Pilot voices on the globe: Hand, Veteran and Slave Soldier now have voices of their own. Before, they shared voices with other soldier types.
