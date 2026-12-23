@@ -91,8 +91,9 @@ DebriefingState::DebriefingState() :
 {
 	_missionStatistics = new MissionStatistics();
 
-	Options::baseXResolution = Options::baseXGeoscape;
-	Options::baseYResolution = Options::baseYGeoscape;
+	// not the base size alone: the world scale the battle set goes too, or the globe after it stays at the battle's
+	// HD scale until the game is started again (XP-000656)
+	Screen::updateScale(Options::geoscapeScale, Options::baseXGeoscape, Options::baseYGeoscape, true);
 	_game->getScreen()->resetDisplay(false);
 
 	// Restore the cursor in case something weird happened

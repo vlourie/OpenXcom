@@ -14,3 +14,5 @@ Ufopaedia 18+, the hypno panel: the failed 18+ HD picture is removed - with 18+ 
 Awards "Shellshocked", "Former Spy", "Thorny", "Amazon" and "Soft Target": holes and flat blotches in the dark areas are closed (ticket XP-000651).
 "Femme Fatale" award: the failed HD picture is removed, the original is shown (ticket XP-000651).
 Pilot voices on the globe: Hand, Veteran and Slave Soldier now have voices of their own. Before, they shared voices with other soldier types.
+After a battle the globe, the base and the windows are sharp again. When the battle's HD scale is smaller than the display's, they used to stay blurry until the game was restarted, also after loading a save straight from the battle (ticket XP-000656).
+Option "Maximize info screens": the battle map no longer shrinks into a corner of the screen after the inventory, the medikit or the soldier's stats (found while working on ticket XP-000656).

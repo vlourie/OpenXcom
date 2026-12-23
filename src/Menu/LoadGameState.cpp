@@ -153,6 +153,8 @@ void LoadGameState::init()
  */
 BattlescapeState *LoadGameState::buildScreens(SavedGame *save, std::list<State*> &screens)
 {
+	// loaded out of a battle: its world scale does not stay with the screens of the globe (XP-000656)
+	Screen::updateScale(Options::geoscapeScale, Options::baseXGeoscape, Options::baseYGeoscape, true);
 	if (save->getEnding() != END_NONE)
 	{
 		Options::baseXResolution = Screen::ORIGINAL_WIDTH;
@@ -161,8 +163,6 @@ BattlescapeState *LoadGameState::buildScreens(SavedGame *save, std::list<State*>
 		screens.push_back(new StatisticsState);
 		return 0;
 	}
-	Options::baseXResolution = Options::baseXGeoscape;
-	Options::baseYResolution = Options::baseYGeoscape;
 	_game->getScreen()->resetDisplay(false);
 	screens.push_back(new GeoscapeState);
 	BattlescapeState *bs = 0;

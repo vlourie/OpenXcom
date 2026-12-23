@@ -953,6 +953,9 @@ void BattlescapeState::reapplyPalettes()
  */
 void BattlescapeState::init()
 {
+	// HD render: a screen over the battle that took its own size (maximizeInfoScreens, the options, a briefing) leaves the
+	// world scale derived from the display, while the map draws at the sprites' (it shrank into the corner, XP-000656)
+	_game->getScreen()->setWorldScale(Map::hdScale(_game));
 	// HD render: the sprite drawing mode may have been changed in the options
 	if (_map->getHdMode() != Options::oxceHdMode)
 	{
@@ -4184,8 +4187,7 @@ void BattlescapeState::finishBattle(bool abort, int inExitArea)
 		if (isPreview)
 		{
 			// skip Debriefing
-			Options::baseXResolution = Options::baseXGeoscape;
-			Options::baseYResolution = Options::baseYGeoscape;
+			Screen::updateScale(Options::geoscapeScale, Options::baseXGeoscape, Options::baseYGeoscape, true);
 			_game->getScreen()->resetDisplay(false);
 
 			// Restore the cursor in case something weird happened
