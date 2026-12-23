@@ -689,7 +689,12 @@ void lay(Mod *mod, SavedBattleGame *save, int bi, const std::vector<Drop> &drops
 	}
 	for (size_t i = 0; i < hitUnits.size(); ++i)
 	{
+		const bool alive = hitUnits[i]->getHealth() > 0;
 		hitUnits[i]->damage(Position(0, 0, 0), hitBlows[i].first, mod->getDamageType(DT_MELEE), save, { }, SIDE_FRONT, BODYPART_HEAD);
+		if (alive && hitUnits[i]->getHealth() <= 0)
+		{
+			hitUnits[i]->setDeathCause(DeathCause::Collapse);
+		}
 		if (hitBlows[i].second)
 			hitUnits[i]->spendEnergy(hitUnits[i]->getEnergy());
 		++n.hit;

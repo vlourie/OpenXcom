@@ -1407,6 +1407,15 @@ void BattlescapeGame::checkForCasualties(const RuleDamageType *damageType, Battl
 
 		if (killStat.status == STATUS_DEAD || killStat.status == STATUS_UNCONSCIOUS)
 		{
+			// Turn damage can credit the last shooter in the diary. Keep that credit out of the feed.
+			// The initial check on loading a battle can still recover a direct hit from the save.
+			const auto *attacker = hiddenExplosion && !terrainExplosion ? murderer : origMurderer;
+			const auto &weapon = killStat.weapon == "STR_WEAPON_UNKNOWN" ? killStat.weaponAmmo : killStat.weapon;
+			if (terrainExplosion && !attacker && killStat.status == STATUS_DEAD && victim->getDeathCause() == DeathCause::None)
+			{
+				victim->setDeathCause(DeathCause::Explosion);
+			}
+			_parentState->recordCasualty(attacker, *victim, weapon, killStat.status == STATUS_UNCONSCIOUS);
 			AiProbe::logCasualty(_save, victim, murderer, killStat.weapon, killStat.status == STATUS_DEAD, (int)killStat.side, terrainExplosion);
 		}
 
