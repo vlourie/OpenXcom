@@ -760,6 +760,7 @@ function Invoke-ExeStep {
   Какие моды класть в релиз — ключ Mods в настройках. У каждого мода может быть две
   копии: в репозитории (туда по умолчанию пишут gen_hd и build_pack) и в установке игры
   (её видит игрок). Берём свежую и говорим об этом вслух — грабли R-015.
+  Мод, принятый в репозиторий целиком (KillLog), лежит в mods\ и другой копии не имеет.
 #>
 function Get-ModList {
     $names = @(Get-Cfg 'Mods' @())
@@ -772,7 +773,7 @@ function Get-ModList {
     $out = @()
     foreach ($n in $names) {
         $src = @()
-        foreach ($root in @((Join-Path $repoDir 'user\mods'), (Join-IfSet $gameDir 'user\mods'))) {
+        foreach ($root in @((Join-Path $repoDir 'mods'), (Join-Path $repoDir 'user\mods'), (Join-IfSet $gameDir 'user\mods'))) {
             if (-not $root) { continue }
             $p = Join-Path $root $n
             if (Test-Path -LiteralPath $p) { $src += $p }
