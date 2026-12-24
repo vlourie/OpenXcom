@@ -1521,10 +1521,7 @@ bool TileEngine::calculateUnitsInFOV(BattleUnit* unit, const Position eventPos, 
 							{
 								bu->setVisible(true);
 							}
-							// UPSTREAM_SPOT (bench, upstream 6ee48e7d1): neutrals keep the hostile units they see too
-							const bool seesHostiles = unit->getFaction() == FACTION_PLAYER
-								|| (AiProbe::upstreamSpot() && unit->getFaction() != FACTION_HOSTILE);
-							if ((( bu->getFaction() == FACTION_HOSTILE && seesHostiles )
+							if ((( bu->getFaction() == FACTION_HOSTILE && unit->getFaction() != FACTION_HOSTILE )
 								|| ( bu->getFaction() != FACTION_HOSTILE && unit->getFaction() == FACTION_HOSTILE ))
 								&& !unit->hasVisibleUnit(bu))
 							{
@@ -2263,7 +2260,10 @@ bool TileEngine::canTargetUnit(Position *originVoxel, Tile *tile, Position *scan
 	Position firstFree;
 	const bool freeLineSeen = !diag;
 
-	int targetMinHeight = targetVoxel.z - tile->getTerrainLevel();
+	// OXCE 8.7.2: a big unit stands on the highest of its tiles. A hypothetical unit (the AI asks about a tile where it does
+	// not stand) is measured on the tile asked about - upstream takes the tile under its feet
+	const int terrainLevel = tileUnit == potentialUnit ? potentialUnit->getTerrainLevel(_save) : tile->getTerrainLevel();
+	int targetMinHeight = targetVoxel.z - terrainLevel;
 	targetMinHeight += potentialUnit->getFloatHeight();
 
 	int targetMaxHeight = targetMinHeight;
@@ -2733,18 +2733,14 @@ std::vector<TileEngine::ReactionScore> TileEngine::getSpottingUnits(BattleUnit* 
 						unit->setVisible(true);
 					}
 					bu->addToVisibleUnits(unit);
-					if (AiProbe::upstreamSpot())
+					unit->setTurnsSinceSpottedByFaction(bu->getFaction(), 0);
+					unit->setTurnsLeftSpottedForSnipersByFaction(
+						bu->getFaction(),
+						std::max(bu->getSpotterDuration(), unit->getTurnsLeftSpottedForSnipersByFaction(bu->getFaction()))
+					); // defaults to 0 = no information given to snipers
+					if (bu->getFaction() != unit->getFaction())
 					{
-						// UPSTREAM_SPOT (bench, upstream 6ee48e7d1): the reacting unit's side spotted the walker
-						unit->setTurnsSinceSpottedByFaction(bu->getFaction(), 0);
-						unit->setTurnsLeftSpottedForSnipersByFaction(
-							bu->getFaction(),
-							std::max(bu->getSpotterDuration(), unit->getTurnsLeftSpottedForSnipersByFaction(bu->getFaction()))
-						); // defaults to 0 = no information given to snipers
-						if (bu->getFaction() != unit->getFaction())
-						{
-							unit->updateHonestKnownPosition(bu->getFaction(), _save, BattleUnit::AI_REVEAL_REACTION, bu, gotHit ? 1 : 0, bu->checkViewSector(unit->getPosition()) ? 1 : 0); // AI2-H FAIR KNOWLEDGE: an honest sighting (h5: a = got hit, b = in sector)
-						}
+						unit->updateHonestKnownPosition(bu->getFaction(), _save, BattleUnit::AI_REVEAL_REACTION, bu, gotHit ? 1 : 0, bu->checkViewSector(unit->getPosition()) ? 1 : 0); // AI2-H FAIR KNOWLEDGE: an honest sighting (h5: a = got hit, b = in sector)
 					}
 					ReactionScore rs = determineReactionType(bu, unit);
 					if (rs.attackType != BA_NONE)
@@ -3439,14 +3435,16 @@ void TileEngine::hit(BattleActionAttack attack, Position center, int power, cons
 		BattleUnit *bu = tile->getOverlappingUnit(_save);
 		if (bu && bu->getHealth() > 0)
 		{
+			/* verticaloffset is no longer required, the new function obtains the exact elevation of the unit's center
 			int verticaloffset = 0;
 			if (bu != tile->getUnit())
 			{
 				verticaloffset = 24;
 			}
+			*/
 			const int sz = bu->getArmor()->getSize() * 8;
-			const Position target = bu->getPosition().toVoxel() + Position(sz,sz, bu->getFloatHeight() - tile->getTerrainLevel());
-			const Position relative = (center - target) - Position(0,0,verticaloffset);
+			const Position target = bu->getPosition().toVoxel() + Position(sz, sz, bu->getFloatHeight() - bu->getTerrainLevel(_save)); // Chang required to correctly obtain elevation of size 2 units
+			const Position relative = (center - target); // We no longer need to subtract the verticaloffset
 
 			hitUnit(attack, bu, relative, damage, type, rangeAtack);
 			if (bu->getFire())
@@ -6042,7 +6040,7 @@ bool TileEngine::validMeleeRange(Position pos, int direction, BattleUnit *attack
 				{
 					targetTile = aboveTargetTile;
 				}
-				else if (belowTargetTile && targetTile->hasNoFloor(_save) && !targetTile->getUnit() && belowTargetTile->getTerrainLevel() <= -16)
+				else if (belowTargetTile && targetTile->hasNoFloor(_save) && !targetTile->getUnit() && belowTargetTile->getUnit() && belowTargetTile->getUnit()->getTerrainLevel(_save) <= -16) // Due to how size 2 units are elevated over uneven terrain, we need to use the new function for it.
 				{
 					targetTile = belowTargetTile;
 				}

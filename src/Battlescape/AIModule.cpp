@@ -120,7 +120,7 @@ bool AiKnownPlace::atKnown(const SavedBattleGame *save, const BattleUnit *unit, 
 		return false;
 	}
 	const Tile *below = save->getBelowTile(tile);
-	return below && unit->getHeight() + unit->getFloatHeight() - below->getTerrainLevel() > static_cast<int>(TUO_NORMAL);
+	return below && unit->getHeight() + unit->getFloatHeight() - unit->getTerrainLevel(save) > static_cast<int>(TUO_NORMAL);
 }
 
 BattleUnit *AiKnownPlace::knownOn(const Tile *tile)
@@ -145,7 +145,7 @@ BattleUnit *AiKnownPlace::knownOverlapping(const SavedBattleGame *save, const Ti
 	{
 		const Tile *below = save->getBelowTile(tile);
 		bu = below ? knownOn(below) : nullptr;
-		if (bu && bu->getHeight() + bu->getFloatHeight() - below->getTerrainLevel() <= static_cast<int>(TUO_NORMAL))
+		if (bu && bu->getHeight() + bu->getFloatHeight() - bu->getTerrainLevel(save) <= static_cast<int>(TUO_NORMAL))
 		{
 			bu = nullptr;
 		}
@@ -297,7 +297,7 @@ bool AIModule::knownMeleeRange(Position from, BattleUnit *target, int kind, cons
 			{
 				targetTile = aboveTargetTile;
 			}
-			else if (belowTargetTile && targetTile->hasNoFloor(_save) && !covers(targetTile->getPosition()) && belowTargetTile->getTerrainLevel() <= -16)
+			else if (belowTargetTile && targetTile->hasNoFloor(_save) && !covers(targetTile->getPosition()) && covers(belowTargetTile->getPosition()) && target->getTerrainLevel(_save) <= -16)
 			{
 				targetTile = belowTargetTile;
 			}
@@ -6208,7 +6208,7 @@ bool AIModule::psiAction()
 				validTarget(bu, true, false) &&
 				// they must be player units
 				bu->getOriginalFaction() != _unit->getFaction() &&
-				(!LOSRequired || AiProbe::upstreamSees(_unit, bu, 0)) && // UPSTREAM_VIS (bench, upstream 613ec4a28)
+				(!LOSRequired || _unit->hasVisibleUnit(bu)) &&
 				// AI3-F (bench): OXCE_AI_BOT_SPECIAL - the bot's psi only at a target it sees, which the amp may target
 				(!botPsi || (bu->getVisible() && item->getRules()->isTargetAllowed(bu->getFaction(), _unit->getFaction()))))
 			{

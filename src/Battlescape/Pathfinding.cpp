@@ -425,6 +425,8 @@ bool Pathfinding::aStarPath(Position startPosition, Position endPosition, Battle
 		currentNode->setChecked();
 		if (currentPos == endPosition) // We found our target.
 		{
+			_totalTUCost = currentNode->getTUCost(missile);
+
 			_path.clear();
 			PathfindingNode *pf = currentNode;
 			while (pf->getPrevNode())
@@ -1303,14 +1305,7 @@ bool Pathfinding::isBlocked(const BattleUnit *unit, const Tile *tile, const int 
 					return true; // player know all visible units
 				if (unit->getFaction() == u->getFaction())
 					return true;
-				if (AiProbe::upstreamSpot())
-				{
-					// UPSTREAM_SPOT (clean1: always in the bench, upstream 6ee48e7d1): the side knows every unit it spotted this turn
-					if (u->getTurnsSinceSpottedByFaction(unit->getFaction()) == 0)
-						return true;
-				}
-				else if (unit->getFaction() == FACTION_HOSTILE &&
-					std::find(unit->getUnitsSpottedThisTurn().begin(), unit->getUnitsSpottedThisTurn().end(), u) != unit->getUnitsSpottedThisTurn().end())
+				if (u->getTurnsSinceSpottedByFaction(unit->getFaction()) == 0)
 					return true;
 				// KNOWN_OCCUPANT_PATH_V1 (bench): the target the AI already aims at here, spotted by its side this turn
 				if (u == _knownOccupant && unit == _knownOccupantFor && bam != BAM_MISSILE)

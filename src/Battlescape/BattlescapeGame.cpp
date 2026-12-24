@@ -2657,7 +2657,7 @@ void BattlescapeGame::primaryAction(Position pos)
 			{
 				if (!_currentAction.weapon->getRules()->isLOSRequired() ||
 					(_currentAction.actor->getFaction() == FACTION_PLAYER && targetUnit->getFaction() != FACTION_HOSTILE) ||
-					AiProbe::upstreamSees(_currentAction.actor, targetUnit, 1)) // UPSTREAM_VIS (bench, upstream 613ec4a28)
+					_currentAction.actor->hasVisibleUnit(targetUnit))
 				{
 					std::string error;
 					if (_currentAction.spendTU(&error))
@@ -2725,7 +2725,7 @@ void BattlescapeGame::primaryAction(Position pos)
 					_currentAction.target = pos;
 					if (!_currentAction.weapon->getRules()->isLOSRequired() ||
 						(attackerFaction == FACTION_PLAYER && targetFaction != FACTION_HOSTILE) ||
-						AiProbe::upstreamSees(_currentAction.actor, targetUnit, 2)) // UPSTREAM_VIS (bench, upstream 613ec4a28)
+						_currentAction.actor->hasVisibleUnit(targetUnit))
 					{
 						// get the sound/animation started
 						getMap()->setCursorType(CT_NONE);

@@ -1078,7 +1078,7 @@ void BattlescapeState::init()
 	_btnReserveKneel->toggle(_save->getKneelReserved());
 	_battleGame->setKneelReserved(_save->getKneelReserved());
 	// the AI test bench doesn't autosave: its generated battle has a UFO without a mission, which can't be saved
-	if (_autosave > 0 && !_save->isPreview() && !AiProbe::harness())
+	if (_autosave > 0 && !_save->isPreview() && !AiProbe::harness() && !_battleGame->isBusy())
 	{
 		int currentTurn = _autosave;
 		_autosave = 0;
@@ -2673,20 +2673,8 @@ void BattlescapeState::updateSoldierInfo(bool checkFOV)
 		// check if they are hostile and visible (by any friendly unit)
 		if (bu->getOriginalFaction() == FACTION_HOSTILE && !bu->isOut() && bu->getVisible())
 		{
-			bool alreadyShown = false;
 			// check if they are not already shown (e.g. because we see them directly)
-			for (auto* bu2 : *battleUnit->getVisibleUnits())
-			{
-				if (bu->getId() == bu2->getId())
-				{
-					alreadyShown = true;
-				}
-			}
-			if (AiProbe::upstreamVis())
-			{
-				alreadyShown = AiProbe::upstreamSees(battleUnit, bu, 3); // UPSTREAM_VIS (bench, upstream 613ec4a28)
-			}
-			if (!alreadyShown)
+			if (!battleUnit->hasVisibleUnit(bu))
 			{
 				_btnVisibleUnit[j]->setTooltip(_txtVisibleUnitTooltip[j]);
 				_btnVisibleUnit[j]->setVisible(true);

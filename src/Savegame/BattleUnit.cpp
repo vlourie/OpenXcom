@@ -1027,6 +1027,28 @@ int BattleUnit::distance3dToUnitSq(BattleUnit* otherUnit) const
 }
 
 /**
+ * Gets the unit's elevation from the terrain.
+ * Terrainlevel goes from 0 to -24. For a larger sized unit, we need to pick the highest terrain level, which is the lowest number...
+ * @param save SavedBattleGame.
+ * @return terrainlevel.
+ */
+int BattleUnit::getTerrainLevel(const SavedBattleGame* save) const
+{
+	int terrainlevel = 0;
+	int size = getArmor()->getSize();
+	for (int x = 0; x < size; x++)
+	{
+		for (int y = 0; y < size; y++)
+		{
+			int l = save->getTile(_pos + Position(x, y, 0))->getTerrainLevel();
+			terrainlevel = std::min(terrainlevel, l);
+		}
+	}
+
+	return terrainlevel;
+}
+
+/**
  * Changes the BattleUnit's position.
  * @param pos position
  * @param updateLastPos refresh last stored position
@@ -7299,7 +7321,7 @@ void BattleUnit::ScriptRegister(ScriptParserBase* parser)
 	bu.add<&setBaseStatRangeArrayScript<&BattleUnit::_turnsLeftSpottedForSnipers, FACTION_HOSTILE, 0, 255>>("setTurnsLeftSpottedForSnipers");
 
 	bu.add<&BattleUnit::getTurnsLeftSpottedForSnipersByFaction>("getTurnsLeftSpottedForSnipersByFaction");
-	bu.add<&BattleUnit::setTurnsLeftSpottedForSnipersByFaction>("setTTurnsLeftSpottedForSnipersByFaction");
+	bu.add<&BattleUnit::setTurnsLeftSpottedForSnipersByFaction>("setTurnsLeftSpottedForSnipersByFaction");
 
 	bu.addField<&BattleUnit::_turnsSinceStunned>("getTurnsSinceStunned");
 	bu.add<&setBaseStatRangeScript<&BattleUnit::_turnsSinceStunned, 0, 255>>("setTurnsSinceStunned");
