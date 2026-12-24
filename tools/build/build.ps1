@@ -640,7 +640,7 @@ function Save-StageNotes([string[]]$head, $mods, [string[]]$data, [string]$exeNa
         Copy-Item -LiteralPath $tpn -Destination (Join-Path $stageDir 'OXCE-HD-THIRD-PARTY-NOTICES.txt') -Force
         $src = if ($hash -match '^[0-9a-f]+$') { "https://github.com/vlourie/OpenXcom/commit/$hash" } else { 'https://github.com/vlourie/OpenXcom (branch hd-render)' }
         $notice = @(
-            'OXCE-HD - an unofficial fork of OpenXcom Extended 8.7.1 (https://github.com/MeridianOXC/OpenXcom).',
+            'OXCE-HD - an unofficial fork of OpenXcom Extended 8.7.2 (https://github.com/MeridianOXC/OpenXcom).',
             'Modified by the OXCE-HD team since September 2026: a 32-bit HD rendering layer, HD interface,',
             'battle effects, voices and Lua mods. The list of changes is in the Git history and CHANGELOG.md.',
             '',

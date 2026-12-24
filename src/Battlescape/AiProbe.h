@@ -243,18 +243,6 @@ void shotDivider(SavedBattleGame *save, const BattleUnit *shooter, double divide
 /// finalAction ends the unit's actions, a charge in melee range strikes, a hiding unit turns away). Without it the branch
 /// is only for factions other than the player's, and the bot's post-walk decisions are dropped.
 bool postWalkFix();
-/// UPSTREAM_SPOT (OXCE_AI_UPSTREAM_SPOT, bench only): upstream 6ee48e7d1 "Fix freeze when civilian try move pass alien" -
-/// Pathfinding::isBlocked blocks a tile whose unit the mover's SIDE spotted this turn (any faction, not only a hostile
-/// mover's own spotted list); calculateUnitsInFOV puts hostile units in the visible list of every non-hostile viewer
-/// (neutrals too); getSpottingUnits stamps the spotter side's spotted turn. KNOWN_OCCUPANT_PATH V1 and V2 are off under
-/// it (it covers them), unless OXCE_AI_UPSTREAM_KO_KEEP is set to count what they would add. False in a release build.
-bool upstreamSpot();
-/// UPSTREAM_VIS (OXCE_AI_UPSTREAM_VIS, bench only): upstream 613ec4a28 "Simplify visible enemies code" - five checks of
-/// the visible-units list use BattleUnit::hasVisibleUnit, which also says yes for a unit of the viewer's own faction.
-bool upstreamVis();
-/// UPSTREAM_VIS: does the viewer see the target (check site 0 psiAction, 1 and 2 primaryAction, 3 the visible-unit buttons,
-/// 4 eyesOnTarget): hasVisibleUnit with the flag, the visible-units list without it.
-bool upstreamSees(const BattleUnit *viewer, const BattleUnit *target, int site);
 /// Does postPathProcedures take its AI branch for this player unit: the fix is on, the bot plays the player's side, and
 /// the panic-handled state is true (a panicking unit's walk keeps the player branch, as for a human).
 bool postWalkAi(const SavedBattleGame *save, const BattleUnit *unit, bool panicHandled);
@@ -290,10 +278,6 @@ bool r2Foe(const BattleUnit *unit);
 bool secondPassWrapped(SavedBattleGame *save, const BattleUnit *left, const BattleUnit *selected);
 /// P0-D SECOND_PASS: handleAI got `unit` - the first one of a side's turn is where that turn's traversal began.
 void passStartNote(SavedBattleGame *save, const BattleUnit *unit);
-/// U1 A* TOTAL TU COST (OXCE_AI_ASTAR_COST_FIX, bench only): when A* takes the destination off its open list,
-/// _totalTUCost becomes that terminal node's cost - the path's cumulative cost - instead of the last neighbour the search
-/// tried. The path and the search order stay the same.
-bool astarCostFix();
 /// U2 SETUPESCAPE DISTANCE SIGN (OXCE_AI_ESCAPE_SIGN_FIX, bench only): the distance term of setupEscape is
 /// (newDistance - oldDistance) * 10 - farther from the aggro target positive, closer negative, same 0 - instead of upstream's
 /// |newDistance - oldDistance| * 10. Nothing else of setupEscape changes.
@@ -303,7 +287,7 @@ bool escapeSignFix();
 bool staleEscapeFix();
 /// BetterAI fixes of the stock AI's errors O7-O14 (docs/research/ai-mechanics/BETTERAI-PLAN.md). The player's build: the
 /// BetterAI switch and its fixes row (Options::oxceBetterAi, oxceBetterAiFixes); the bench (OXCE_AI_DEV): the play mode by
-/// the same options, the harness by OXCE_AI_OXCE_FIXES. The fixes O1-O6 are the clean2 switches above, on by the same rule
+/// the same options, the harness by OXCE_AI_OXCE_FIXES. The fixes O1 and O3-O5 are the clean2 switches above (O2 and O6 are in OXCE since 8.7.2), on by the same rule
 /// in the player's build.
 bool oxceFixes();
 /// The seed of a generated battle (OXCE_AI_SEED), or -1.

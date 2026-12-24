@@ -434,13 +434,6 @@ bool Pathfinding::aStarPath(Position startPosition, Position endPosition, Battle
 				_path.push_back(pf->getPrevDir());
 				pf = pf->getPrevNode();
 			}
-			// U1 A* TOTAL TU COST (clean1: always in the bench): _totalTUCost holds the last neighbour the loop below tried,
-			// not this path; the terminal node's cost is the path's (every node on its chain was closed when it connected the
-			// next one)
-			if (AiProbe::astarCostFix() || AiProbe::r2Foe(_unit))
-			{
-				_totalTUCost = currentNode->getTUCost(missile);
-			}
 			return true;
 		}
 

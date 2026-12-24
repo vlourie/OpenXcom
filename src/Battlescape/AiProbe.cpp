@@ -352,17 +352,6 @@ bool panicTurnFix() { return false; }
 void panicState(SavedBattleGame *, bool) {}
 void shotDivider(SavedBattleGame *, const BattleUnit *, double) {}
 bool postWalkFix() { return false; }
-bool upstreamSpot() { return betterAi().fixes; } // O6: upstream 6ee48e7d1
-bool upstreamVis() { return betterAi().fixes; } // O6: upstream 613ec4a28
-bool upstreamSees(const BattleUnit *viewer, const BattleUnit *target, int)
-{
-	if (upstreamVis())
-	{
-		return viewer->hasVisibleUnit(target);
-	}
-	const auto *vis = const_cast<BattleUnit *>(viewer)->getVisibleUnits();
-	return std::find(vis->begin(), vis->end(), target) != vis->end();
-}
 bool postWalkAi(const SavedBattleGame *, const BattleUnit *, bool) { return false; }
 void postWalkBegin(SavedBattleGame *, BattleUnit *, const BattleAction &, bool) {}
 void postWalkEnd(SavedBattleGame *, const BattleUnit *, bool) {}
@@ -387,7 +376,6 @@ void counterOwn(SavedBattleGame *save, const BattleUnit *unit, int)
 	counterTurn = save->getTurn();
 	counterSide = (int)save->getSide();
 }
-bool astarCostFix() { return betterAi().fixes; } // O2
 bool escapeSignFix() { return betterAi().fixes; } // O1
 bool staleEscapeFix() { return betterAi().fixes; } // O4
 bool oxceFixes() { return betterAi().fixes; } // O7-O14
@@ -2199,12 +2187,6 @@ void passStartNote(SavedBattleGame *save, const BattleUnit *unit)
 	}
 }
 
-bool astarCostFix()
-{
-	static const bool on = active(); // clean1: U1 always in the bench
-	return on;
-}
-
 bool escapeSignFix()
 {
 	static const bool on = active(); // clean1: U2 always in the bench
@@ -2223,28 +2205,6 @@ bool oxceFixes()
 	// before them keep their decisions
 	static const bool on = play() || (harness() && envOn("OXCE_AI_OXCE_FIXES"));
 	return on;
-}
-
-bool upstreamSpot()
-{
-	static const bool on = active(); // clean1: upstream 6ee48e7d1 always in the bench
-	return on;
-}
-
-bool upstreamVis()
-{
-	static const bool on = active(); // clean1: upstream 613ec4a28 always in the bench
-	return on;
-}
-
-bool upstreamSees(const BattleUnit *viewer, const BattleUnit *target, int)
-{
-	if (upstreamVis())
-	{
-		return viewer->hasVisibleUnit(target);
-	}
-	const auto *vis = const_cast<BattleUnit *>(viewer)->getVisibleUnits();
-	return std::find(vis->begin(), vis->end(), target) != vis->end();
 }
 
 bool postWalkAi(const SavedBattleGame *save, const BattleUnit *unit, bool panicHandled)
@@ -4981,9 +4941,8 @@ void firepointTargetCellRejected(const BattleUnit *unit, const Position &cell, b
 
 bool knownOccupantPath()
 {
-	// UPSTREAM_SPOT blocks every unit the side spotted this turn, the target included: one mechanism, not two
-	static const bool on = active() && envOn("OXCE_AI_KNOWN_OCCUPANT_PATH") && !upstreamSpot();
-	return on;
+	// OXCE 8.7.2 itself blocks every unit the side spotted this turn, the target included: one mechanism, not two
+	return false;
 }
 
 void knownOccupantDecided(const BattleUnit *unit, const BattleUnit *occupant, int age, int hits, const BattleUnit *aggro, const char *walk)
@@ -5027,8 +4986,7 @@ void knownOccupantWalked(const BattleUnit *unit, const BattleUnit *occupant, int
 
 bool knownOccupantPathV2()
 {
-	static const bool on = active() && envOn("OXCE_AI_KNOWN_OCCUPANT_PATH_V2") && !knownOccupantPath() && !upstreamSpot();
-	return on;
+	return false; // as V1: OXCE 8.7.2 covers it
 }
 
 void knownOccupantV2Decided(const BattleUnit *unit, const char *branch, const BattleUnit *target, bool old, int hits, bool chosen)

@@ -1,6 +1,6 @@
 ﻿# OXCE-HD
 
-**OXCE-HD is an unofficial fork of [OpenXcom Extended](https://github.com/MeridianOXC/OpenXcom) 8.7.1**
+**OXCE-HD is an unofficial fork of [OpenXcom Extended](https://github.com/MeridianOXC/OpenXcom) 8.7.2**
 (which is itself a fork of [OpenXcom](https://github.com/OpenXcom/OpenXcom)). It adds a 32-bit HD rendering
 layer, an HD interface, battle effects and Lua mods on top of the classic 8-bit renderer and is used by the
 X-Piratez HD build.

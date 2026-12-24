@@ -2280,7 +2280,7 @@ int AIModule::closeOnly() const
 /**
  * Step 4 fairness (L2S4b, R-970): may the unit stand on the cell, by what its side knows? The terrain tests of
  * SavedBattleGame::setUnitPosition (test only); a unit standing there counts only as the path finder counts it (Pathfinding::isBlocked,
- * O_FLOOR): the unit's own side, or one spotted this turn (UPSTREAM_SPOT: by the side; otherwise by this unit). A soldier the side has
+ * O_FLOOR): the unit's own side, or one its side spotted this turn. A soldier the side has
  * not spotted does not make the cell taken - the walk finds him, as every path does.
  */
 bool AIModule::approachCell(Position position) const
@@ -2297,10 +2297,8 @@ bool AIModule::approachCell(Position position) const
 			const BattleUnit *u = t->getUnit();
 			if (u && u != _unit && !u->isOut())
 			{
-				const std::vector<BattleUnit*> &spotted = _unit->getUnitsSpottedThisTurn();
 				const bool known = u->getFaction() == _unit->getFaction()
-					|| (AiProbe::upstreamSpot() ? u->getTurnsSinceSpottedByFaction(_unit->getFaction()) == 0
-						: std::find(spotted.begin(), spotted.end(), u) != spotted.end());
+					|| u->getTurnsSinceSpottedByFaction(_unit->getFaction()) == 0;
 				if (known)
 					return false;
 			}
@@ -5551,7 +5549,7 @@ bool AIModule::psiAction_r2()
 				validTarget(bu, true, false) &&
 				// they must be player units
 				bu->getOriginalFaction() != _unit->getFaction() &&
-				(!LOSRequired || AiProbe::upstreamSees(_unit, bu, 0)) && // UPSTREAM_VIS (bench, upstream 613ec4a28)
+				(!LOSRequired || _unit->hasVisibleUnit(bu)) &&
 				// AI3-F (bench): OXCE_AI_BOT_SPECIAL - the bot's psi only at a target it sees, which the amp may target
 				(!botPsi || (bu->getVisible() && item->getRules()->isTargetAllowed(bu->getFaction(), _unit->getFaction()))))
 			{

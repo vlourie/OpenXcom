@@ -455,7 +455,7 @@ OPT bool oxceHdCollapseShake;
 // 2 armor x3, 3 mixed (shots x3, blasts x1.5, melee x1). Changes the battle; nothing with oxceCollapse off.
 OPT int oxceHdTrunkArmor;
 // BetterAI (Battlescape/AiProbe.h, the BetterAI screen of the HD tab): the master switch, off = the stock OXCE AI; under it
-// the fixes of the stock AI's errors (O1-O14) and the experimental AI3. Read once, at the first battle of a run.
+// the fixes of the stock AI's errors (O1, O3-O5, O7-O14; O2 and O6 are in OXCE since 8.7.2) and the experimental AI3. Read once, at the first battle of a run.
 OPT bool oxceBetterAi;
 OPT bool oxceBetterAiFixes;
 OPT bool oxceBetterAiAi3;
