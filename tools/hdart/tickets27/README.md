@@ -20,4 +20,6 @@
 | 658 A | `helmet.py head_s100_0` → `new_head_s100_0_t.png` |
 | 658 Б | `fix27.py --finish body --from art/tickets27/new_head_s100_0_t.png`, затем `suit.py body_s100_0` → `new_body_s100_0_t.png` |
 
+Vitali 24.12: 657 — Б, 658 — Б. Поставлено: `install27.py pin=pinB pil=body_s100_0_t --go --approval "Vitali 24.12, круг 27"`, прежние файлы — `art/pedia_regen/_prev_r27`.
+
 Что узнали: черновик для Qwen-Image-2.1 заливать цельными формами — дыры и зубчики она повторяет; рабочие силы 0,92–1,0.
