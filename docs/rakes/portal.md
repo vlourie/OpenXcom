@@ -313,7 +313,7 @@
 Причина:  Docker Desktop хранит учётные данные через wincred/desktop, им нужен интерактивный сеанс входа пользователя; у сеанса OpenSSH его нет
 Правило:  Выкладку сайта (распаковать архив поверх и station.ps1 up) делает Vitali в своём сеансе на станции; по SSH только залить архив со сверкой хэша и проверить status/ready после
 Защита:   tools/test_docker_ssh_guard.py
-Наступал: 7   Последний: 2026-11-18
+Наступал: 8   Последний: 2026-12-10
 
 ## R-512  Проверка под Wine в Docker Desktop: exe из папки, проброшенной с Windows, падает на точке входа - а дело не в программе
 Статус:   активны
@@ -746,3 +746,12 @@
 Правило:  Страница с долгой работой при повторном показе только показывает её ход: Start/Shown не отменяет и не перезапускает идущее; повторный запуск той же работы закрыт флагом; finally освобождает только свой CancellationTokenSource
 Защита:   portal/tests/Xp.Launcher.Ui.Tests/SetupInstallTests.cs (без правки падает)
 Наступал: 1   Последний: 2026-11-18
+
+## R-984  Образ сайта на станции не собрался: у пакета NuGet за это время нашли уязвимость, а предупреждения у нас - ошибки (NU1902)
+Статус:   активны
+Файлы:    portal/src/Xp.Portal/Xp.Portal.csproj, portal/Directory.Build.props, portal/deploy/pack.ps1
+Симптом:  station.ps1 up: dotnet restore, error NU1902 Warning As Error, код 1; здесь та же версия собиралась днём раньше
+Причина:  restore сверяет пакеты с живым списком уязвимостей: код не менялся, а сборка стала красной. Здесь restore брал готовый obj и список не спрашивал
+Правило:  Перед pack.ps1: dotnet restore portal/src/Xp.Portal/Xp.Portal.csproj --force --no-cache и dotnet list package --vulnerable --include-transitive. Лечить обновлением всех пакетов Microsoft 10.0.x до одной версии, не отключением проверки. Старый сайт при таком сбое продолжает работать. Тесты сайта: база .pgtest запускается только E:/tools/pgsql/bin/pg_ctl.exe (порт 5433), чужой PostgreSQL даёт collation version mismatch
+Защита:   нет
+Наступал: 1   Последний: 2026-12-25
