@@ -20,8 +20,8 @@ CORP 52, 55 и 56 раньше шли без HD, теперь HD есть.
 Остальные лестницы: страница 55a50b4e, Vitali 25.12 — коричневые, амбары, культ и порт Б, остальные А, разбитые и мясные — рисовать.
 Поставлено: `install28.py brown=b barn=b base=a mag=a cult=b church=a k40=a port=b metal=a neon=a strip=a --from art/tickets28/more --go --approval "Vitali 25.12, круг 28 (страница 55a50b4e)"`, прежние кадры — `art/tickets28/_prev/more`.
 Перед установкой в копию репозитория перенесены целиком CAVERED, CAVEPINK (их не было) и CAVEDOOM (было 15 кадров из 41).
-Разбитые, мясные (CAVEMEAT, U_WALL) и SEASUNK6 нарисованы отдельно (`ruins.py`), страница 68aba5f7, ждут «Готово»; в мод не ставились.
-Ставить: `install28.py k40=<a|b> church=<a|b> meat=<a|b> torn=<a|b> wreck=<a|b> --from art/tickets28/ruins --go --approval "..."`.
+Разбитые, мясные (CAVEMEAT, U_WALL) и SEASUNK6 нарисованы отдельно (`ruins.py`), страница 68aba5f7, Vitali 25.12 — тёмный город, обломки мясных и затонувшая Б, церковь и мясные А.
+Поставлено: `install28.py k40=b church=a meat=a torn=b wreck=b --from art/tickets28/ruins --go --approval "Vitali 25.12, круг 28 (страница 68aba5f7)"`, прежние кадры — `art/tickets28/_prev/ruins`.
 
 Что узнали: кадры любого набора удобно смотреть в игре «полем» — в сейве боя подменить записи MCD в `binTiles` и дописать наборы в `mapdatasets`.
 Ужимать только из `tools\hdart\.venv`: в `py -3.13` нет oxipng, файлы выходят больше исходных.
