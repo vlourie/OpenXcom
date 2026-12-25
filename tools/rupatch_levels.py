@@ -28,6 +28,13 @@ dup = [l.split(":")[0].strip() for l in block if l.startswith("  STR_") and l.sp
 assert not dup, dup
 at = next(i for i, l in enumerate(new) if l.startswith("  STR_MEDAL_BOMBER_UFOPEDIA_2:")) + 1
 new[at:at] = block
+# XP-000660 (Vitali 25.12): the ghoul scientist keeps the Piratez name, the author writes «Гульченый»
+names = 0
+for i, l in enumerate(new):
+    if re.match(r"  (STR_BANDIT_GHOUL_SCI(_UFOPEDIA)?|BANDIT_ARMOR_P8):", l) and "Гульчен" in l.split("#")[0]:
+        new[i] = l.split("#")[0].rstrip().replace("Гульчен", "Гуль-Учен")
+        names += 1
+print("ru.yml: ghoul scientist renamed in %d lines (3 in 12.4.1)" % names)
 (NEW / "Language/ru.yml").write_bytes("\n".join(new).encode("utf-8"))
 print("ru.yml: +%d lines, %d keys" % (len(block), sum(l.startswith("  STR_") for l in block)))
 

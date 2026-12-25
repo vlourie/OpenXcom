@@ -1,0 +1,1 @@
+﻿- Russian patch: the ghoul scientist has his previous Russian name back - in battle, on the "Examine" screen and in his ufopedia article (ticket XP-000660).
