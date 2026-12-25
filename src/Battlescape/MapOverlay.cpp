@@ -485,6 +485,122 @@ void Map::drawSelectedArrow(HdCanvas *surface)
 }
 
 /**
+ * Is a number of drawUnitMarkers drawn over this unit?
+ * @param unit The unit.
+ */
+bool Map::hasUnitMarker(const BattleUnit *unit) const
+{
+	return _numUnitMarker && (_save->getSide() == FACTION_PLAYER || _save->getDebugMode()) && getCursorType() != CT_NONE
+		&& std::find(std::begin(_unitMarkerUnit), std::end(_unitMarkerUnit), unit) != std::end(_unitMarkerUnit);
+}
+
+/**
+ * What the mods show over the units (BattleUnit::setDisplayBadge, setDisplayLabel, ticket XP-000661): a small picture and a
+ * short text, only for a unit that is itself drawn - seen by the player, on its feet, not above the levels shown.
+ * They stand clear of the number and of the arrow the game draws over the head. Picture only.
+ * @param surface The canvas.
+ */
+void Map::drawUnitMarks(HdCanvas *surface)
+{
+	for (const auto *unit : *_save->getUnits())
+	{
+		const std::string &badgeName = unit->getDisplayBadge(), &labelName = unit->getDisplayLabel();
+		if (badgeName.empty() && labelName.empty())
+		{
+			continue;
+		}
+		const Position pos = unit->getPosition();
+		if (unit->isOut() || unit->getStatus() == STATUS_COLLAPSING || !(unit->getVisible() || _save->getDebugMode())
+			|| pos.x < 0 || pos.z > _camera->getViewLevel())
+		{
+			continue;
+		}
+		Position screenPosition;
+		_camera->convertMapToScreen(pos, &screenPosition);
+		screenPosition += _camera->getMapOffset();
+		const Position step = calculateWalkingOffset(unit).ScreenOffset;
+		const int x = screenPosition.x + step.x + _spriteWidth / 2;
+		int head = screenPosition.y + step.y + (Position::TileZ - (unit->getHeight() + unit->getFloatHeight())) * _k;
+		if (unit->isBigUnit())
+		{
+			head += 4 * _k;
+		}
+		if (unit->isKneeled())
+		{
+			head -= 2 * _k;
+		}
+		// the number is 12 pixels over the head, the arrow 9 and its bob
+		const bool taken = hasUnitMarker(unit) || (unit == _save->getSelectedUnit() && getCursorType() != CT_NONE);
+		const int top = head - (taken ? 14 : 2) * _k;
+
+		Surface *base = badgeName.empty() ? nullptr : _game->getMod()->getSurface(badgeName, false);
+		if (base && (base->getWidth() > BattleUnit::DISPLAY_BADGE_MAX || base->getHeight() > BattleUnit::DISPLAY_BADGE_MAX))
+		{
+			base = nullptr;
+		}
+		const int badgeW = base ? base->getWidth() * _k : 0, badgeH = base ? base->getHeight() * _k : 0;
+
+		UString text;
+		if (!labelName.empty())
+		{
+			text = Unicode::convUtf8ToUtf32(labelName.compare(0, 4, "STR_") == 0 ? std::string(_game->getLanguage()->getString(labelName)) : labelName);
+			if (text.size() > (size_t)BattleUnit::DISPLAY_LABEL_MAX)
+			{
+				text.resize(BattleUnit::DISPLAY_LABEL_MAX);
+			}
+		}
+		// the row of the palette the mod asks for, in the shades of the hit chance at the cursor (drawAccuracy)
+		const Uint8 row = (Uint8)((unit->getDisplayLabelColor() & 0xF0) - 1);
+		int textW = 0;
+		const float cap = 5.0f;
+		if (!text.empty())
+		{
+			if (_hdLabelsOn)
+			{
+				// the letters keep their size whatever the zoom of the view: their width in pixels of the canvas
+				textW = (int)std::lround(HdUi::instance().ttfWidth(text, true, cap) * _k * _viewWidth / std::max(1, getWidth()));
+			}
+			else
+			{
+				_txtUnitMark->setText(Unicode::convUtf32ToUtf8(text));
+				textW = _txtUnitMark->getTextWidth() * _k;
+			}
+		}
+		const int textH = 7 * _k, gap = base && !text.empty() ? 2 * _k : 0;
+
+		// one row over the head: the badge, then the text
+		const int rowH = std::max(badgeH, text.empty() ? 0 : textH);
+		const int left = x - (badgeW + gap + textW) / 2;
+		if (base)
+		{
+			surface->blit(_game->getMod()->getHdSurface(badgeName, false), left, top - rowH + (rowH - badgeH) / 2, 0);
+		}
+		if (text.empty())
+		{
+			continue;
+		}
+		const int textX = left + badgeW + gap + textW / 2, textY = top - rowH + (rowH - textH) / 2;
+		if (!_hdLabelsOn)
+		{
+			_txtUnitMark->setColor(row);
+			_txtUnitMark->draw();
+			surface->blitClassic(_txtUnitMark, textX - _txtUnitMark->getWidth() * _k / 2, textY, _k);
+			continue;
+		}
+		const SDL_Color *pal = getPalette();
+		HdLabel label;
+		label.text = text;
+		label.x = textX;
+		label.y = textY + _k;
+		label.cap = cap;
+		label.centre = true;
+		label.face = HdUi::rgba(pal[(Uint8)(row + 3)]);
+		label.edge = HdUi::rgba(pal[(Uint8)(row + 15)]);
+		_hdLabels.push_back(label);
+	}
+}
+
+/**
  * The numbers above the units the selected unit sees.
  * @param surface The canvas.
  */

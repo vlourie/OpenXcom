@@ -281,6 +281,12 @@ Map::Map(Game *game, int width, int height, int x, int y, int visibleMapHeight) 
 	_txtAccuracy->setPalette(_game->getScreen()->getPalette());
 	_txtAccuracy->setHighContrast(true);
 	_txtAccuracy->initText(_game->getMod()->getFont("FONT_BIG"), _game->getMod()->getFont("FONT_SMALL"), _game->getLanguage());
+	_txtUnitMark = new Text(160, 9, 0, 0);
+	_txtUnitMark->setSmall();
+	_txtUnitMark->setPalette(_game->getScreen()->getPalette());
+	_txtUnitMark->setHighContrast(true);
+	_txtUnitMark->setAlign(ALIGN_CENTER);
+	_txtUnitMark->initText(_game->getMod()->getFont("FONT_BIG"), _game->getMod()->getFont("FONT_SMALL"), _game->getLanguage());
 	_txtSkillBonus = new Text(32, 9, 0, 0);
 	_txtSkillBonus->setSmall();
 	_txtSkillBonus->setPalette(_game->getScreen()->getPalette());
@@ -595,6 +601,7 @@ Map::~Map()
 	delete _txtAccuracy;
 	delete _txtSkillBonus;
 	delete _numUnitMarker;
+	delete _txtUnitMark;
 	for (auto *arrow : _gentleArrow)
 	{
 		delete arrow;
@@ -2621,6 +2628,9 @@ void Map::drawTerrain(HdCanvas *surface)
 	{
 		drawPathPreview(surface, _numWaypid, beginX, endX, beginY, endY, beginZ, endZ, turned);
 	}
+
+	// what the mods show over the units, under the game's own arrow and numbers
+	drawUnitMarks(surface);
 
 	drawSelectedArrow(surface);
 

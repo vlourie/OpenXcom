@@ -118,6 +118,8 @@ private:
 	int _fire;
 	int _displayShieldHp = 0;
 	int _displayShieldCapacity = 0;
+	std::string _displayBadge, _displayLabel;    ///< what a mod shows over the unit on the battle map; picture only
+	int _displayLabelColor = 0;
 	std::vector<BattleItem*> _inventory;
 	BattleItem* _specWeapon[SPEC_WEAPON_MAX];
 	AIModule *_currentAIState;
@@ -464,6 +466,18 @@ public:
 	void setDisplayShieldCapacity(int capacity);
 	/// Gets the shield max capacity to display in the inventory screen.
 	int getDisplayShieldCapacity() const;
+	/// The largest badge in base pixels, and the longest label in letters.
+	static const int DISPLAY_BADGE_MAX = 32, DISPLAY_LABEL_MAX = 24;
+	/// Sets the picture a mod shows over the unit on the battle map (its extraSprites name, empty: none).
+	void setDisplayBadge(const std::string &sprite);
+	/// Gets the picture a mod shows over the unit on the battle map.
+	const std::string &getDisplayBadge() const { return _displayBadge; }
+	/// Sets the short text a mod shows by the unit on the battle map (a string's name or the text itself, empty: none).
+	void setDisplayLabel(const std::string &text, int color);
+	/// Gets the short text a mod shows by the unit on the battle map.
+	const std::string &getDisplayLabel() const { return _displayLabel; }
+	/// Gets the color of that text: a palette index, its row is what counts.
+	int getDisplayLabelColor() const { return _displayLabelColor; }
 	/// Gets the script tag values (read-only).
 	const ScriptValues<BattleUnit> &getScriptValuesRaw() const { return _scriptValues; }
 	/// Lua: the same change of health as the script addHealth.

@@ -28,6 +28,7 @@
 #include "../Engine/Exception.h"
 #include "../Engine/Options.h"
 #include "../Engine/RNG.h"
+#include "../Engine/Unicode.h"
 #include "../Battlescape/Pathfinding.h"
 #include "../Battlescape/BattlescapeGame.h"
 #include "../Battlescape/AIModule.h"
@@ -751,6 +752,8 @@ void BattleUnit::load(const YAML::YamlNodeReader& node, const Mod *mod, const Sc
 	reader.tryRead("resummonedFakeCivilian", _resummonedFakeCivilian);
 	reader.tryRead("pickUpWeaponsMoreActively", _pickUpWeaponsMoreActively);
 	reader.tryRead("disableIndicators", _disableIndicators);
+	setDisplayBadge(reader["displayBadge"].readVal<std::string>(""));
+	setDisplayLabel(reader["displayLabel"].readVal<std::string>(""), reader["displayLabelColor"].readVal<int>(0));
 	reader.tryRead("movementType", _movementType);
 	if (const auto& moveCost = reader["moveCost"])
 	{
@@ -910,6 +913,14 @@ void BattleUnit::save(YAML::YamlNodeWriter writer, const ScriptGlobal *shared) c
 		writer.write("pickUpWeaponsMoreActively", _pickUpWeaponsMoreActively);
 	if (_disableIndicators)
 		writer.write("disableIndicators", _disableIndicators);
+	if (!_displayBadge.empty())
+		writer.write("displayBadge", _displayBadge);
+	if (!_displayLabel.empty())
+	{
+		writer.write("displayLabel", _displayLabel);
+		if (_displayLabelColor)
+			writer.write("displayLabelColor", _displayLabelColor);
+	}
 
 	if (_originalMovementType != _movementType)
 		writer.write("movementType", (int)_movementType);
@@ -3245,6 +3256,45 @@ void BattleUnit::setDisplayShieldCapacity(int capacity)
 int BattleUnit::getDisplayShieldCapacity() const
 {
 	return _displayShieldCapacity;
+}
+
+/**
+ * Sets the picture a mod shows over the unit on the battle map (Map::drawUnitMarks). Nothing in the game reads it but the
+ * picture; it is kept in the save, so a mod sets it once.
+ * @param sprite The name of a picture (extraSprites or the game's own), empty: none.
+ */
+void BattleUnit::setDisplayBadge(const std::string &sprite)
+{
+	_displayBadge = sprite.size() <= 64 && Unicode::isValidUTF8(sprite) ? sprite : std::string();
+}
+
+/**
+ * Sets the short text a mod shows by the unit on the battle map. Picture only and kept in the save, as the badge.
+ * @param text The name of a string (STR_...) or the text itself, empty: none. The map shows its first DISPLAY_LABEL_MAX letters.
+ * @param color An index of the battle's palette: the letters take the shades of its row (0-15 white, 16-31 yellow and so on).
+ */
+void BattleUnit::setDisplayLabel(const std::string &text, int color)
+{
+	_displayLabel.clear();
+	_displayLabelColor = 0;
+	if (text.size() > 256 || !Unicode::isValidUTF8(text))
+	{
+		return;
+	}
+	// no line breaks and no colour codes of the game's text: the label is one line of one colour
+	UString clean;
+	for (UCode c : Unicode::convUtf8ToUtf32(text))
+	{
+		if (c >= 32 && clean.size() < 64)
+		{
+			clean += c;
+		}
+	}
+	if (!clean.empty())
+	{
+		_displayLabel = Unicode::convUtf32ToUtf8(clean);
+		_displayLabelColor = Clamp(color, 0, 255);
+	}
 }
 
 /**
@@ -6652,6 +6702,20 @@ void isAimingScript(const BattleUnit *bu, int &ret)
 	ret = 0;
 }
 
+void setDisplayBadgeScript(BattleUnit *bu, ScriptText sprite)
+{
+	if (bu)
+	{
+		bu->setDisplayBadge(sprite);
+	}
+}
+void setDisplayLabelScript(BattleUnit *bu, ScriptText text, int color)
+{
+	if (bu)
+	{
+		bu->setDisplayLabel(text, color);
+	}
+}
 void makeVisibleScript(BattleUnit *bu)
 {
 	if (bu)
@@ -7316,6 +7380,8 @@ void BattleUnit::ScriptRegister(ScriptParserBase* parser)
 	bu.add<&BattleUnit::getDisplayShieldHp>("getDisplayShieldHp");
 	bu.add<&BattleUnit::setDisplayShieldCapacity>("setDisplayShieldCapacity");
 	bu.add<&BattleUnit::getDisplayShieldCapacity>("getDisplayShieldCapacity");
+	bu.add<&setDisplayBadgeScript>("setDisplayBadge");
+	bu.add<&setDisplayLabelScript>("setDisplayLabel");
 
 	bu.add<&BattleUnit::getTurnsLeftSpottedForSnipers>("getTurnsLeftSpottedForSnipers");
 	bu.add<&setBaseStatRangeArrayScript<&BattleUnit::_turnsLeftSpottedForSnipers, FACTION_HOSTILE, 0, 255>>("setTurnsLeftSpottedForSnipers");

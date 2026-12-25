@@ -37,6 +37,8 @@ SAMPLE = {
     ("unit", "setSpawnUnit"): "nil",
     ("unit", "setMovementType"): "self:getMovementType()",
     ("unit", "setArmorMax"): "0, self:getArmorMax(0)",
+    ("unit", "setDisplayBadge"): "self:getDisplayBadge()",
+    ("unit", "setDisplayLabel"): "self:getDisplayLabel(), 0",
     ("item", "getAmmoForSlot"): "0",
     ("item", "getAmmoForAction"): "game.BA_AUTOSHOT",
     ("item", "getActionCost"): "u, game.BA_AUTOSHOT",
@@ -225,6 +227,13 @@ game.on("newTurnUnit", function(unit, battle, turn, side)
     -- как в Y-script: за границей ноль и ничего не меняется
     good("wounds_max_outside", unit:getFatalwoundsMax(99))
     unit:setArmorMax(99, 1)
+    -- метка над юнитом (тикет XP-000661)
+    unit:setDisplayLabel("S5", 144)
+    good("label_set", unit:getDisplayLabel())
+    unit:setDisplayLabel(nil)
+    good("label_none", #unit:getDisplayLabel() + #unit:getDisplayBadge())
+    bad("незнакомая картинка значка", function() unit:setDisplayBadge("S5_NO_SUCH_PICTURE") end)
+    bad("цвет подписи за границей", function() unit:setDisplayLabel("S5", 256) end)
     bad("тип урона за границей", function() return unit:reduceByResistance(1, 100000) end)
     bad("незнакомый предмет", function() return unit:getInventoryItem("STR_NO_SUCH_ITEM") end)
     bad("незнакомый слот у предмета юнита", function() return unit:getInventoryItems("STR_NO_SUCH_SLOT") end)
@@ -624,6 +633,7 @@ def battle():
     check("setStat и addStat", v.get("stat_set") == "3" and v.get("stat_back") == "0", f"{v.get('stat_set')} {v.get('stat_back')}")
     check("setStat: верхняя граница 8000", v.get("stat_high") == "8000", v.get("stat_high", ""))
     check("setStat: нижняя граница 1", v.get("stat_low") == "1", v.get("stat_low", ""))
+    check("подпись над юнитом ставится и снимается", (v.get("label_set"), v.get("label_none")) == ("S5", "0"), str((v.get("label_set"), v.get("label_none"))))
     check("раны за таблицей частей: ноль", v.get("wounds_max_outside") == "0", v.get("wounds_max_outside", ""))
     check("шанс удара идёт от оружия к цели", v.get("melee_chain") == "77", v.get("melee_chain", ""))
     check("пси-атака идёт от оружия к цели", v.get("psi_chain") == "77", v.get("psi_chain", ""))

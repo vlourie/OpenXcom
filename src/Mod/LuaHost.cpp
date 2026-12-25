@@ -55,6 +55,7 @@
 #include "../Engine/Options.h"
 #include "../Engine/RNG.h"
 #include "../Engine/Script.h"
+#include "../Engine/Surface.h"
 #include "../Engine/Unicode.h"
 #include "../Interface/Text.h"
 #include "../Menu/LuaScreenState.h"
@@ -660,6 +661,44 @@ int unitDisableIndicators(lua_State *L)
 	return 0;
 }
 
+/// unit:setDisplayBadge(name | nil): the picture over the unit on the battle map.
+int unitSetDisplayBadge(lua_State *L)
+{
+	checkWritable(L);
+	auto *unit = checkUnit(L);
+	const std::string name = lua_isnoneornil(L, 2) ? "" : luaL_checkstring(L, 2);
+	if (!name.empty())
+	{
+		const auto *host = LuaHost::active();
+		const Surface *picture = host && name.size() <= 64 ? host->findPicture(name) : nullptr;
+		if (!picture)
+		{
+			return luaL_error(L, "no picture '%s' in the game or in the mod's extraSprites", name.c_str());
+		}
+		if (picture->getWidth() > BattleUnit::DISPLAY_BADGE_MAX || picture->getHeight() > BattleUnit::DISPLAY_BADGE_MAX)
+		{
+			return luaL_error(L, "the picture '%s' is %dx%d, a badge is up to %dx%d", name.c_str(),
+				picture->getWidth(), picture->getHeight(), BattleUnit::DISPLAY_BADGE_MAX, BattleUnit::DISPLAY_BADGE_MAX);
+		}
+	}
+	unit->setDisplayBadge(name);
+	return 0;
+}
+
+/// unit:setDisplayLabel(text | nil[, color]): the short text by the unit on the battle map.
+int unitSetDisplayLabel(lua_State *L)
+{
+	checkWritable(L);
+	auto *unit = checkUnit(L);
+	const std::string text = lua_isnoneornil(L, 2) ? "" : luaL_checkstring(L, 2);
+	luaL_argcheck(L, text.size() <= 256, 2, "too long");
+	luaL_argcheck(L, Unicode::isValidUTF8(text), 2, "not UTF-8");
+	const int color = lua_isnoneornil(L, 3) ? 0 : checkInt(L, 3);
+	luaL_argcheck(L, color >= 0 && color <= 255, 3, "a color is from 0 to 255");
+	unit->setDisplayLabel(text, color);
+	return 0;
+}
+
 int unitMakeVisible(lua_State *L)
 {
 	checkWritable(L);
@@ -1008,6 +1047,10 @@ const luaL_Reg UNIT_METHODS[] = {
 	{ "setDisplayShieldHp", setInt<&BattleUnit::setDisplayShieldHp> },
 	{ "getDisplayShieldCapacity", getInt<&BattleUnit::getDisplayShieldCapacity> },
 	{ "setDisplayShieldCapacity", setInt<&BattleUnit::setDisplayShieldCapacity> },
+	{ "getDisplayBadge", getString<&BattleUnit::getDisplayBadge> },
+	{ "setDisplayBadge", unitSetDisplayBadge },
+	{ "getDisplayLabel", getString<&BattleUnit::getDisplayLabel> },
+	{ "setDisplayLabel", unitSetDisplayLabel },
 	{ "getTurnsSinceStunned", getInt<&BattleUnit::getTurnsSinceStunned> },
 	{ "setTurnsSinceStunned", unitSet<&BattleUnit::LuaApi::setTurnsSinceStunned> },
 	{ "getTileShade", unitGetTileShade },
@@ -3966,6 +4009,11 @@ void LuaHost::showNotice(SavedBattleGame *battle)
 		battle->getBattleState()->warningLongRaw(_notice);
 		_notice.clear();
 	}
+}
+
+const Surface *LuaHost::findPicture(const std::string &name) const
+{
+	return _mod ? _mod->getSurface(name, false) : nullptr;
 }
 
 bool LuaHost::hasCap(const LuaSandbox *sandbox, Cap cap) const

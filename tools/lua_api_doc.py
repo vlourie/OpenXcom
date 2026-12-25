@@ -169,9 +169,13 @@ METHODS = {
         "getTurnsLeftSpottedForSnipersByFaction": ("faction", "то же для стороны FACTION_*", "the same for side FACTION_*"),
         "setTurnsLeftSpottedForSnipersByFaction": ("faction, value", "задать для стороны FACTION_*", "set it for side FACTION_*"),
         "getDisplayShieldHp": ("", "щит на индикаторе", "the shield on the indicator"),
-        "setDisplayShieldHp": ("value", "задать щит на индикаторе; это только показ", "set the shield on the indicator; it is display only"),
+        "setDisplayShieldHp": ("value", "задать щит на индикаторе; это только показ, и виден он только в инвентаре", "set the shield on the indicator; it is display only and shows only in the inventory"),
         "getDisplayShieldCapacity": ("", "ёмкость щита на индикаторе", "the shield capacity on the indicator"),
-        "setDisplayShieldCapacity": ("value", "задать ёмкость щита на индикаторе; это только показ", "set the shield capacity on the indicator; it is display only"),
+        "setDisplayShieldCapacity": ("value", "задать ёмкость щита на индикаторе; это только показ, и видна она только в инвентаре", "set the shield capacity on the indicator; it is display only and shows only in the inventory"),
+        "getDisplayBadge": ("", "значок над юнитом: имя картинки или пустая строка", "the badge over the unit: the name of a picture or an empty string"),
+        "setDisplayBadge": ("name", "поставить значок над юнитом на карте боя: имя картинки из extraSprites, до 32×32; nil убирает. Только показ, хранится в сейве", "put a badge over the unit on the battle map: the name of a picture from extraSprites, up to 32×32; nil removes it. Display only, kept in the save"),
+        "getDisplayLabel": ("", "подпись над юнитом или пустая строка", "the label over the unit or an empty string"),
+        "setDisplayLabel": ("text, color", "поставить подпись над юнитом: строка STR_* или сам текст, на карте видны первые 24 знака; nil убирает. color — индекс палитры боя: 0 белый (так и без него), 16 оранжевый, 32 красный, 48 зелёный, 144 жёлтый", "put a label over the unit: a string STR_* or the text itself, the map shows its first 24 letters; nil removes it. color is an index of the battle palette: 0 white (the default), 16 orange, 32 red, 48 green, 144 yellow"),
         "getTurnsSinceStunned": ("", "сколько ходов назад его оглушили", "how many turns ago it was stunned"),
         "setTurnsSinceStunned": ("value", "задать, от 0 до 255", "set it, 0 to 255"),
         "getTileShade": ("", "темнота клетки под юнитом, 0 если её нет", "the darkness of the tile under the unit, 0 if there is none"),
@@ -1040,6 +1044,15 @@ RECIPES = [
              "    end\n"
              "  end }\n"
              "end)\n"},
+    {"id": "elite", "ru": "Метка над сильным врагом", "en": "A mark over a strong enemy",
+     "ru_text": "Враг, у которого 60 здоровья и больше, получает красную подпись над головой. Игрок видит её, только пока видит самого врага, погибший её теряет. Метка хранится в сейве, ставить её заново не нужно. Значок ставится так же: <code>unit:setDisplayBadge(\"MY_BADGE\")</code>, картинка объявляется в <code>extraSprites</code> с <code>singleImage: true</code>; чёткий вид для HD — файл <code>hd/UI/my_badge.png</code> вчетверо больше. В Y-script то же самое: <code>unit.setDisplayBadge \"MY_BADGE\";</code> и <code>unit.setDisplayLabel \"STR_MY_ELITE\" 32;</code>, пустая строка убирает.",
+     "en_text": "An enemy with 60 health or more gets a red label over its head. The player sees it only while the enemy itself is in sight, a dead one loses it. The mark is kept in the save, there is no need to set it again. A badge is set the same way: <code>unit:setDisplayBadge(\"MY_BADGE\")</code>, the picture is declared in <code>extraSprites</code> with <code>singleImage: true</code>; a sharp look for HD is the file <code>hd/UI/my_badge.png</code>, four times larger. The Y-script has the same: <code>unit.setDisplayBadge \"MY_BADGE\";</code> and <code>unit.setDisplayLabel \"STR_MY_ELITE\" 32;</code>, an empty string removes it.",
+     "rul": "extraStrings:\n  - type: en-US\n    strings:\n      STR_MY_ELITE: \"Elite\"\n",
+     "code": "game.on(\"createUnit\", function(unit, battle, turn)\n"
+             "  if unit:getFaction() == game.FACTION_HOSTILE and unit:getHealthMax() >= 60 then\n"
+             "    unit:setDisplayLabel(\"STR_MY_ELITE\", 32)\n"
+             "  end\n"
+             "end)\n"},
     {"id": "breach", "ru": "Бой: на третьем ходу рушатся стены", "en": "Battle: walls fall on the third turn",
      "ru_text": "На третьем ходу рушатся стены вокруг первого солдата: как от взрыва, на их месте остаются обломки, если они есть у стены. Нужны <code>luaApi: 2</code> и <code>luaCaps: [map]</code>. За один вызов можно до 64 изменений, поэтому радиус 2. В обороне базы карту менять нельзя: придёт отказ, он не ошибка мода. Снимете мод: снесённые стены в сохранённом бою останутся.",
      "en_text": "On the third turn the walls around the first soldier fall: as from an explosion, their wreck stays if the wall has one. It takes <code>luaApi: 2</code> and <code>luaCaps: [map]</code>. One call may make up to 64 changes, so the radius is 2. In a base defense the map cannot be changed: a refusal comes, it is not the mod's error. Remove the mod: the fallen walls stay in a saved battle.",
@@ -1100,6 +1113,7 @@ TEXT = {
         "th_area": "Что", "th_lua": "Из Lua",
         "can_rows": [
             ("Юнит в бою", "очки времени, здоровье, мана, энергия, оглушение, боевой дух, горение, броня сторон, раны, характеристики и стоимость хода на этот бой, превращение при гибели, способ передвижения, раскрытие снайперам"),
+            ("Метка над юнитом", "значок и короткая подпись на карте боя; видны, только пока игрок видит самого юнита"),
             ("Попадание и урон", "сила, часть тела, сторона, что сколько снимает, шанс превращения и взрыва, поджог, раскрытие атакующего"),
             ("Аптечка и навык", "сколько лечит аптечка, идёт ли действие навыка дальше, списывать ли за него очки времени"),
             ("Предмет в бою", "патроны, таймер и взведение взрывателя, заряды аптечки, стоимость переноса"),
@@ -1232,6 +1246,7 @@ TEXT = {
         "th_area": "What", "th_lua": "From Lua",
         "can_rows": [
             ("A unit in battle", "time units, health, mana, energy, stun, morale, burning, the armor of each side, wounds, stats and move costs for this battle, turning on death, the movement type, being revealed to snipers"),
+            ("A mark over a unit", "a badge and a short label on the battle map; they show only while the player sees the unit itself"),
             ("A hit and damage", "the power, the body part, the side, what takes how much, the chance of transformation and explosion, setting on fire, revealing the attacker"),
             ("A medikit and a skill", "how much a medikit heals, whether a skill's action goes on, whether it costs time units"),
             ("An item in battle", "rounds, the fuse timer and arming, medikit charges, the moving cost"),

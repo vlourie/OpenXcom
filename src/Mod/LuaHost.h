@@ -51,6 +51,7 @@ class SavedGame;
 class Soldier;
 class State;
 class StatsForNerdsState;
+class Surface;
 class Tile;
 class Ufo;
 class Unit;
@@ -165,6 +166,8 @@ public:
 	std::string queueSpawnUnit(const LuaSandbox *sandbox, const SavedBattleGame *battle, const Unit *rule, int x, int y, int z, int faction, int direction, int done);
 	/// The same for a change of a tile: the tile's x, y, z; `part`, `id` of the set and `set` as Tile::setMapData has them, `value` of fire and smoke.
 	std::string queueMapOp(const LuaSandbox *sandbox, const SavedBattleGame *battle, const char *method, MapOp mapOp, int x, int y, int z, int part, int id, int set, int value, int done);
+	/// The game's or a mod's picture by its name, null when there is none.
+	const Surface *findPicture(const std::string &name) const;
 	/// Does the mod declare this in luaCaps?
 	bool hasCap(const LuaSandbox *sandbox, Cap cap) const;
 	/// Does what the handlers asked for. Only where nothing walks the lists: the battle's idle moment, before a save.

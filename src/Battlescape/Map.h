@@ -233,6 +233,7 @@ private:
 	bool _previewSettingArrows, _previewSettingTu, _previewSettingEnergy;
 	Text *_txtAccuracy;
 	NumberText *_numUnitMarker;
+	Text *_txtUnitMark;
 	const BattleUnit *_unitMarkerUnit[UNIT_MARKER_MAX];
 	Uint8 _unitMarkerColor[UNIT_MARKER_MAX];
 	/// HD interface: the hit chance at the cursor and the numbers over the units seen are not baked into the
@@ -464,6 +465,10 @@ private:
 	void drawPathPreview(HdCanvas *surface, NumberText *_numWaypid, int beginX, int endX, int beginY, int endY, int beginZ, int endZ, bool turned);
 	void drawSelectedArrow(HdCanvas *surface);
 	void drawUnitMarkers(HdCanvas *surface);
+	/// The badges and the labels the mods set over the units (BattleUnit::setDisplayBadge, setDisplayLabel).
+	void drawUnitMarks(HdCanvas *surface);
+	/// Is the number of drawUnitMarkers drawn over this unit?
+	bool hasUnitMarker(const BattleUnit *unit) const;
 	void drawScannerArrows(HdCanvas *surface);
 	void drawDeployArrows(HdCanvas *surface);
 	void drawExplosions(HdCanvas *surface);
