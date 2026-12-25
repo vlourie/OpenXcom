@@ -147,7 +147,8 @@ def body():
 """
 
 
-def main():
+def publish(P, body, n, title, about, doc):
+    """page28.html с другими разделами -> P/index.html и он же одним файлом P/one/index.html"""
     sys.stdout.reconfigure(encoding="utf-8")
     P.mkdir(parents=True, exist_ok=True)
     if len(sys.argv) == 4:
@@ -156,12 +157,11 @@ def main():
     t = Path(__file__).with_name("page28.html").read_text(encoding="utf-8")
     i, j = t.index('<div class="wrap">'), t.index('<div class="bar">')
     t = t[:i] + body() + t[j:]
-    n = len(SECT) + 1
     for a, b, k in (
-            ("<title>Лестницы на выбор</title>", "<title>Остальные лестницы на выбор</title>", 1),
+            ("<title>Лестницы на выбор</title>", f"<title>{title}</title>", 1),
             ("Лист выбора новых картинок лестниц для OXCE-HD по тикету 659: оригинал, нынешний вид и два новых варианта, снимки из боя.",
-             "Второй лист выбора лестниц для OXCE-HD: базы, пещеры, корабли, амбары, культ, порт, металл. Оригинал, нынешний вид и два новых варианта, снимки из боя.", 1),
-            ("choices/stairs659", "choices/stairs_more", 2),
+             about, 1),
+            ("choices/stairs659", "choices/" + doc, 2),
             ("Решено 0 из 3", f"Решено 0 из {n}", 1),
             ("#done, #copy {", "#done, #copy, #rec {", 1),
             ("#copy { color", "#rec { margin-top: 14px; }\n#copy, #rec { color", 1),
@@ -191,6 +191,12 @@ $("copy").addEventListener("click"''', 1)):
     one.parent.mkdir(exist_ok=True)
     one.write_text(t, encoding="utf-8", newline="\n")
     print(one, one.stat().st_size // 1024, "КБ")
+
+
+def main():
+    publish(P, body, len(SECT) + 1, "Остальные лестницы на выбор",
+            "Второй лист выбора лестниц для OXCE-HD: базы, пещеры, корабли, амбары, культ, порт, металл. Оригинал, нынешний вид и два новых варианта, снимки из боя.",
+            "stairs_more")
 
 
 if __name__ == "__main__":

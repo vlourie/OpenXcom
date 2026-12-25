@@ -3,6 +3,7 @@ r"""Проверка кадров лестницы XP-000659 (stairs.py) чис�
 
     py -3.13 tools\hdart\tickets28\check.py          поставленные (stairs.py)
     py -3.13 tools\hdart\tickets28\check.py more     остальные (stairs_more.py), итог по каждой отделке
+    py -3.13 tools\hdart\tickets28\check.py ruins    разбитые, мясные, затонувшая (ruins.py)
 Стык: лестница 3x2 клетки на белом и на чёрном фоне; внутри силуэта разница обязана быть 0 - иначе фон просвечивает (R-291).
 Край: по каждому прямому ребру силуэта отклонение линии (половина покрытия) от прямой, в пикселях x4; лесенка классики - 2 и больше.
 Охват: внутренность силуэта классики обязана быть непрозрачной вся (R-116). Цвет: разница среднего цвета по кадру с классикой.
@@ -14,12 +15,14 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
 
+import ruins
 import stairs as st
 import stairs_more
 
 K = st.K
-MORE = "more" in sys.argv[1:]
-SRC = stairs_more if MORE else st
+RUINS = "ruins" in sys.argv[1:]
+MORE = "more" in sys.argv[1:] or RUINS
+SRC = ruins if RUINS else stairs_more if MORE else st
 # пиксели классики, целиком лежащие над ромбом своей клетки: низ ромба идёт от (0,32) через (16,40) к (32,32)
 TILE = np.array([[y + 1 <= 40 - max(abs(x - 16), abs(x + 1 - 16)) / 2 for x in range(32)] for y in range(40)])
 
@@ -69,6 +72,10 @@ def more():
                 w, b = (field(im, load(v, *h["mem"][0]), g["ax"], c) for c in ("white", "black"))
                 diff = np.abs(w - b).max(-1)
                 ins = ndi.binary_erosion(ndi.binary_fill_holes(diff < 250), iterations=3)
+                if RUINS:                                       # щель, что есть и в классике (доски затонувшей), - не просвет
+                    o = [Image.fromarray(np.kron(st.classic(*q["mem"][0]).astype(np.uint8), np.ones((K, K, 1), np.uint8)), "RGBA") for q in (g, h)]
+                    q = np.abs(field(*o, g["ax"], "white") - field(*o, g["ax"], "black")).max(-1) < 250
+                    ins &= ndi.binary_erosion(q, iterations=K)
                 if diff[ins].max() > r["seam"]:
                     r["seam"] = diff[ins].max()
         for k, r in res.items():
