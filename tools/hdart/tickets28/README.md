@@ -15,9 +15,9 @@ Vitali 25.12: деревянные — Б, бетонные — А, осталь
 Поставлено: `install28.py wood=b stone=a --go --approval "Vitali 25.12, круг 28 (страница 54f15980)"`, прежние кадры — `art/tickets28/_prev/t659`.
 CORP 52, 55 и 56 раньше шли без HD, теперь HD есть.
 
-Остальные лестницы: страница 55a50b4e (база `choices/stairs_more`), ждёт «Готово». Потом
-`install28.py brown=? barn=? base=? mag=? cult=? church=? k40=? port=? metal=? neon=? strip=? --from art/tickets28/more --go --approval "..."`.
-В копии репозитория нет папок CAVERED и CAVEPINK, установщик на них остановится (R-257): сначала перенести набор целиком.
+Остальные лестницы: страница 55a50b4e, Vitali 25.12 — коричневые, амбары, культ и порт Б, остальные А, разбитые и мясные — рисовать.
+Поставлено: `install28.py brown=b barn=b base=a mag=a cult=b church=a k40=a port=b metal=a neon=a strip=a --from art/tickets28/more --go --approval "Vitali 25.12, круг 28 (страница 55a50b4e)"`, прежние кадры — `art/tickets28/_prev/more`.
+Перед установкой в копию репозитория перенесены целиком CAVERED, CAVEPINK (их не было) и CAVEDOOM (было 15 кадров из 41).
 Не рисовали разбитые, мясные (CAVEMEAT, U_WALL) и SEASUNK6: неровные и в оригинале, вопрос о них на странице.
 
 Что узнали: кадры любого набора удобно смотреть в игре «полем» — в сейве боя подменить записи MCD в `binTiles` и дописать наборы в `mapdatasets`.
