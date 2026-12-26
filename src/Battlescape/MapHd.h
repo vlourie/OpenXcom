@@ -55,6 +55,14 @@ inline int unitShadowStrength(int globalShade)
 /// HD: the soft shadow under a unit (defined in MapShadows.cpp).
 const HdFrame &unitShadow(int size, int part, int k, int strength);
 
+/// The ring a mod puts on the floor under a unit (BattleUnit::setDisplayRing, ticket XP-000661), defined in MapShadows.cpp:
+/// the piece of the unit's `part`, as unitShadow has it. The pulse: levels 0 (dim) .. UNIT_RING_LEVELS (full).
+const int UNIT_RING_LEVELS = 8;
+/// HD: a smooth ring of a true color.
+const HdFrame &unitRing(int size, int part, int k, Uint32 face, Uint32 edge, int level);
+/// The classic look: a line one classic pixel wide in the shades of a palette row (0, 16, 32 ...).
+Surface *unitRingClassic(int size, int part, int k, int row, int level);
+
 class Mod;
 struct BattleAction;
 

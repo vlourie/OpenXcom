@@ -699,6 +699,33 @@ int unitSetDisplayLabel(lua_State *L)
 	return 0;
 }
 
+/// unit:setDisplayRing(color | nil[, style]): the ring under the unit on the battle map; 1 steady (the default), 2 pulsing, 0 none.
+int unitSetDisplayRing(lua_State *L)
+{
+	checkWritable(L);
+	auto *unit = checkUnit(L);
+	if (lua_isnoneornil(L, 2))
+	{
+		unit->setDisplayRing(0, BattleUnit::DISPLAY_RING_NONE);
+		return 0;
+	}
+	const int color = checkInt(L, 2);
+	luaL_argcheck(L, color >= 0 && color <= 255, 2, "a color is from 0 to 255");
+	const int style = lua_isnoneornil(L, 3) ? (int)BattleUnit::DISPLAY_RING_STEADY : checkInt(L, 3);
+	luaL_argcheck(L, style >= BattleUnit::DISPLAY_RING_NONE && style <= BattleUnit::DISPLAY_RING_PULSE, 3, "a style is 0 (none), 1 (steady) or 2 (pulsing)");
+	unit->setDisplayRing(color, style);
+	return 0;
+}
+
+/// unit:getDisplayRing(): the color and the style of the ring; the style 0 is no ring.
+int unitGetDisplayRing(lua_State *L)
+{
+	const auto *unit = checkUnit(L);
+	lua_pushinteger(L, unit->getDisplayRingColor());
+	lua_pushinteger(L, unit->getDisplayRing());
+	return 2;
+}
+
 int unitMakeVisible(lua_State *L)
 {
 	checkWritable(L);
@@ -1051,6 +1078,8 @@ const luaL_Reg UNIT_METHODS[] = {
 	{ "setDisplayBadge", unitSetDisplayBadge },
 	{ "getDisplayLabel", getString<&BattleUnit::getDisplayLabel> },
 	{ "setDisplayLabel", unitSetDisplayLabel },
+	{ "getDisplayRing", unitGetDisplayRing },
+	{ "setDisplayRing", unitSetDisplayRing },
 	{ "getTurnsSinceStunned", getInt<&BattleUnit::getTurnsSinceStunned> },
 	{ "setTurnsSinceStunned", unitSet<&BattleUnit::LuaApi::setTurnsSinceStunned> },
 	{ "getTileShade", unitGetTileShade },

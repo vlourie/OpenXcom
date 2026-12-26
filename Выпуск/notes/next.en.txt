@@ -1,2 +1,2 @@
 ﻿- Russian patch: the ghoul scientist has his previous Russian name back - in battle, on the "Examine" screen and in his ufopedia article (ticket XP-000660).
-- For mod authors: a mod can put a badge and a short label over a unit on the battle map, "Elite" or "Boss" for example. The mark shows only while the player sees the unit, works from Lua and from the Y-script, and the game does not change without such a mod (ticket XP-000661).
+- For mod authors: a mod can put a badge and a short label over a unit on the battle map, "Elite" or "Boss" for example, and a colored ring at its feet, steady or pulsing. The marks show only while the player sees the unit, work from Lua and from the Y-script, and the game does not change without such a mod (ticket XP-000661).

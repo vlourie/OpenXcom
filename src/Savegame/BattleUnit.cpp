@@ -754,6 +754,7 @@ void BattleUnit::load(const YAML::YamlNodeReader& node, const Mod *mod, const Sc
 	reader.tryRead("disableIndicators", _disableIndicators);
 	setDisplayBadge(reader["displayBadge"].readVal<std::string>(""));
 	setDisplayLabel(reader["displayLabel"].readVal<std::string>(""), reader["displayLabelColor"].readVal<int>(0));
+	setDisplayRing(reader["displayRingColor"].readVal<int>(0), reader["displayRing"].readVal<int>(0));
 	reader.tryRead("movementType", _movementType);
 	if (const auto& moveCost = reader["moveCost"])
 	{
@@ -920,6 +921,12 @@ void BattleUnit::save(YAML::YamlNodeWriter writer, const ScriptGlobal *shared) c
 		writer.write("displayLabel", _displayLabel);
 		if (_displayLabelColor)
 			writer.write("displayLabelColor", _displayLabelColor);
+	}
+	if (_displayRing)
+	{
+		writer.write("displayRing", _displayRing);
+		if (_displayRingColor)
+			writer.write("displayRingColor", _displayRingColor);
 	}
 
 	if (_originalMovementType != _movementType)
@@ -3295,6 +3302,17 @@ void BattleUnit::setDisplayLabel(const std::string &text, int color)
 		_displayLabel = Unicode::convUtf32ToUtf8(clean);
 		_displayLabelColor = Clamp(color, 0, 255);
 	}
+}
+
+/**
+ * Sets the ring a mod shows on the floor under the unit (Map::drawUnit). Picture only and kept in the save, as the badge.
+ * @param color An index of the battle's palette, its row is what counts, as with the label.
+ * @param style DisplayRing: none, steady, pulsing; anything else is none.
+ */
+void BattleUnit::setDisplayRing(int color, int style)
+{
+	_displayRing = style == DISPLAY_RING_STEADY || style == DISPLAY_RING_PULSE ? style : DISPLAY_RING_NONE;
+	_displayRingColor = _displayRing ? Clamp(color, 0, 255) : 0;
 }
 
 /**
@@ -7382,6 +7400,9 @@ void BattleUnit::ScriptRegister(ScriptParserBase* parser)
 	bu.add<&BattleUnit::getDisplayShieldCapacity>("getDisplayShieldCapacity");
 	bu.add<&setDisplayBadgeScript>("setDisplayBadge");
 	bu.add<&setDisplayLabelScript>("setDisplayLabel");
+	bu.add<&BattleUnit::setDisplayRing>("setDisplayRing");
+	bu.add<&BattleUnit::getDisplayRing>("getDisplayRing");
+	bu.add<&BattleUnit::getDisplayRingColor>("getDisplayRingColor");
 
 	bu.add<&BattleUnit::getTurnsLeftSpottedForSnipers>("getTurnsLeftSpottedForSnipers");
 	bu.add<&setBaseStatRangeArrayScript<&BattleUnit::_turnsLeftSpottedForSnipers, FACTION_HOSTILE, 0, 255>>("setTurnsLeftSpottedForSnipers");

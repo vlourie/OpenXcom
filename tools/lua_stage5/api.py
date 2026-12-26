@@ -39,6 +39,7 @@ SAMPLE = {
     ("unit", "setArmorMax"): "0, self:getArmorMax(0)",
     ("unit", "setDisplayBadge"): "self:getDisplayBadge()",
     ("unit", "setDisplayLabel"): "self:getDisplayLabel(), 0",
+    ("unit", "setDisplayRing"): "self:getDisplayRing()",
     ("item", "getAmmoForSlot"): "0",
     ("item", "getAmmoForAction"): "game.BA_AUTOSHOT",
     ("item", "getActionCost"): "u, game.BA_AUTOSHOT",
@@ -234,6 +235,12 @@ game.on("newTurnUnit", function(unit, battle, turn, side)
     good("label_none", #unit:getDisplayLabel() + #unit:getDisplayBadge())
     bad("незнакомая картинка значка", function() unit:setDisplayBadge("S5_NO_SUCH_PICTURE") end)
     bad("цвет подписи за границей", function() unit:setDisplayLabel("S5", 256) end)
+    unit:setDisplayRing(144, 2)
+    good("ring_set", select(1, unit:getDisplayRing()) + select(2, unit:getDisplayRing()))
+    unit:setDisplayRing(nil)
+    good("ring_none", select(1, unit:getDisplayRing()) + select(2, unit:getDisplayRing()))
+    bad("цвет круга за границей", function() unit:setDisplayRing(256) end)
+    bad("незнакомый вид круга", function() unit:setDisplayRing(0, 3) end)
     bad("тип урона за границей", function() return unit:reduceByResistance(1, 100000) end)
     bad("незнакомый предмет", function() return unit:getInventoryItem("STR_NO_SUCH_ITEM") end)
     bad("незнакомый слот у предмета юнита", function() return unit:getInventoryItems("STR_NO_SUCH_SLOT") end)

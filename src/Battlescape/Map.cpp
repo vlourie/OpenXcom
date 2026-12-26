@@ -1845,6 +1845,26 @@ void Map::drawUnit(UnitSprite &unitSprite, Tile *unitTile, Tile *currTile, Posit
 		_canvas->blitFrame(unitShadow(bu->getArmor()->getSize(), part, _k, shadowStrength), tileScreenPosition.x + offsets.ScreenOffset.x - bob.x,
 			tileScreenPosition.y + offsets.ScreenOffset.y - bob.y + 24 * _k, mask);
 	}
+	// what a mod shows under the unit (ticket XP-000661): cut by the same mask, so it goes with the unit from tile to tile and
+	// is covered by whatever covers its feet; at its feet too when it hangs in the air
+	if (bu->getDisplayRing() && !bu->isOut() && bu->getStatus() != STATUS_COLLAPSING && part < bu->getArmor()->getSize() * bu->getArmor()->getSize())
+	{
+		const Position bob = hoverBob(bu);
+		const int ringX = tileScreenPosition.x + offsets.ScreenOffset.x - bob.x, ringY = tileScreenPosition.y + offsets.ScreenOffset.y - bob.y + 24 * _k;
+		const int row = bu->getDisplayRingColor() & 0xF0, size = bu->getArmor()->getSize();
+		// a breath of 1.6 seconds
+		const int phase = _animFrame % (2 * UNIT_RING_LEVELS);
+		const int level = bu->getDisplayRing() == BattleUnit::DISPLAY_RING_PULSE ? std::abs(UNIT_RING_LEVELS - phase) : UNIT_RING_LEVELS;
+		if (_canvas->getHdMode() != HD_MODE_NEAREST)
+		{
+			const SDL_Color *pal = getPalette();
+			_canvas->blitFrame(unitRing(size, part, _k, HdUi::rgba(pal[row + 2]), HdUi::rgba(pal[row + 14]), level), ringX, ringY, mask);
+		}
+		else
+		{
+			_canvas->blit(unitRingClassic(size, part, _k, row, level), ringX, ringY, 0, mask);
+		}
+	}
 	// the facing indicator: with Alt held, or always (HD option, only what Alt shows)
 	unitSprite.draw(bu, part, tileScreenPosition.x + offsets.ScreenOffset.x, tileScreenPosition.y + offsets.ScreenOffset.y, shade, mask, (_isAltPressed || (Options::oxceHdAltInfo & 1)) && !_isCtrlPressed);
 }

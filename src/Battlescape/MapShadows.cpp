@@ -220,6 +220,108 @@ const HdFrame &unitShadow(int size, int part, int k, int strength)
 }
 
 /**
+ * The ring under a unit in HD (BattleUnit::setDisplayRing): a line with a thin dark rim. A circle on the floor, so an ellipse
+ * 2:1 on the screen, inside the floor diamond(s) of the footprint. The floors of the two front tiles are drawn after the unit,
+ * and many sets have them a pixel or two taller than the plain diamond: hence UNIT_RING_REACH and the centre a pixel up
+ * (measured over the floors of X-Piratez: the ring is whole on 88% of them, against 69% with the full circle; the rest are
+ * steps and raised slabs). The frame is the piece in the diamond of the unit's `part`, as in unitShadow. One cached frame per
+ * size, part, scale, color and level.
+ */
+const double UNIT_RING_REACH = 10.2; // the outer radius along the wide axis, in classic pixels a tile of the unit's size
+
+const HdFrame &unitRing(int size, int part, int k, Uint32 face, Uint32 edge, int level)
+{
+	static std::map<std::tuple<int, Uint32, Uint32>, HdFrame> cache;
+	const auto key = std::make_tuple((level << 16) | (k << 8) | (size << 4) | part, face, edge);
+	auto it = cache.find(key);
+	if (it != cache.end())
+	{
+		return it->second;
+	}
+	HdFrame &f = cache[key];
+	f.width = 32 * k;
+	f.height = 16 * k;
+	f.pixels.assign((size_t)f.width * f.height, 0);
+	const int dx = part % 2, dy = part / 2;
+	const double cx = 16.0 * k - 16.0 * k * (dx - dy);
+	const double cy = 8.0 * k * size - 8.0 * k * (dx + dy) - k;
+	const double hw = 16.0 * k, hh = 8.0 * k;
+	// half the width of the line, the dark rim beside it, the radius to the middle of the line
+	const double half = 0.75 * k, rim = 0.55 * k, radius = UNIT_RING_REACH * size * k - half - rim;
+	const double strength = 0.35 + 0.65 * level / UNIT_RING_LEVELS;
+	const auto channel = [](Uint32 c, int shift) { return (double)((c >> shift) & 0xFF); };
+	for (int y = 0; y < f.height; ++y)
+	{
+		for (int x = 0; x < f.width; ++x)
+		{
+			if (size > 1 && std::fabs(x + 0.5 - hw) / hw + std::fabs(y + 0.5 - hh) / hh >= 1.0)
+			{
+				continue;
+			}
+			// the place on the floor seen from above, and how much of it a pixel of the screen covers across the line
+			const double ex = x + 0.5 - cx, ey = 2.0 * (y + 0.5 - cy);
+			const double r = std::max(0.001, std::sqrt(ex * ex + ey * ey));
+			const double scale = std::sqrt(ex * ex + 4.0 * ey * ey) / r;
+			const double off = std::fabs(r - radius);
+			const double line = Clamp(0.5 + (half - off) / scale, 0.0, 1.0);
+			const double dark = Clamp(0.5 + (half + rim - off) / scale, 0.0, 1.0) * 0.6;
+			const double colour = line * strength, shade = dark * strength * (1.0 - colour);
+			const double alpha = colour + shade;
+			const int a = (int)std::lround(255.0 * alpha);
+			if (a <= 0)
+			{
+				continue;
+			}
+			const auto mixed = [&](int shift) { return (Uint32)std::lround((channel(face, shift) * colour + channel(edge, shift) * shade) / alpha) << shift; };
+			f.pixels[(size_t)y * f.width + x] = ((Uint32)a << 24) | mixed(16) | mixed(8) | mixed(0);
+		}
+	}
+	f.generated = true;
+	f.buildSpans();
+	return f;
+}
+
+/**
+ * The same ring in the classic look, for the palette canvas and for the HD canvas with the HD pictures off: the outermost
+ * classic pixels of the circle, every one k times larger. The pulse goes down the shades of the row.
+ */
+Surface *unitRingClassic(int size, int part, int k, int row, int level)
+{
+	static std::map<int, std::unique_ptr<Surface>> cache;
+	const int color = (row & 0xF0) + 2 + (UNIT_RING_LEVELS - level);
+	std::unique_ptr<Surface> &kept = cache[(color << 16) | (k << 8) | (size << 4) | part];
+	if (kept)
+	{
+		return kept.get();
+	}
+	kept = std::make_unique<Surface>(32 * k, 16 * k);
+	const int dx = part % 2, dy = part / 2;
+	const double cx = 16.0 - 16.0 * (dx - dy), cy = 8.0 * size - 8.0 * (dx + dy) - 1.0, radius = UNIT_RING_REACH * size;
+	const auto inside = [&](int x, int y)
+	{
+		const double ex = x + 0.5 - cx, ey = 2.0 * (y + 0.5 - cy);
+		return ex * ex + ey * ey < radius * radius;
+	};
+	kept->lock();
+	for (int y = 0; y < 16; ++y)
+	{
+		for (int x = 0; x < 32; ++x)
+		{
+			if ((size == 1 || std::fabs(x + 0.5 - 16.0) / 16.0 + std::fabs(y + 0.5 - 8.0) / 8.0 < 1.0) && inside(x, y)
+				&& !(inside(x - 1, y) && inside(x + 1, y) && inside(x, y - 1) && inside(x, y + 1)))
+			{
+				for (int i = 0; i < k * k; ++i)
+				{
+					kept->setPixel(x * k + i % k, y * k + i / k, (Uint8)color);
+				}
+			}
+		}
+	}
+	kept->unlock();
+	return kept.get();
+}
+
+/**
  * Options::oxceHdFloorAo: what of a map part stands low enough to shade the floor beside it - the lower 4 voxels of its
  * LOFT (layers 0 and 1), and how strongly by its height: a flat part (rubble, a plate - nothing above layer 0) shades
  * nothing, a part 12 voxels high or more shades fully. Made once for a part and kept.

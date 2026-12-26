@@ -120,6 +120,7 @@ private:
 	int _displayShieldCapacity = 0;
 	std::string _displayBadge, _displayLabel;    ///< what a mod shows over the unit on the battle map; picture only
 	int _displayLabelColor = 0;
+	int _displayRing = 0, _displayRingColor = 0; ///< the ring under the unit: its style and its color, the same kind of thing
 	std::vector<BattleItem*> _inventory;
 	BattleItem* _specWeapon[SPEC_WEAPON_MAX];
 	AIModule *_currentAIState;
@@ -478,6 +479,14 @@ public:
 	const std::string &getDisplayLabel() const { return _displayLabel; }
 	/// Gets the color of that text: a palette index, its row is what counts.
 	int getDisplayLabelColor() const { return _displayLabelColor; }
+	/// The styles of the ring under a unit.
+	enum DisplayRing { DISPLAY_RING_NONE = 0, DISPLAY_RING_STEADY = 1, DISPLAY_RING_PULSE = 2 };
+	/// Sets the ring a mod shows on the floor under the unit on the battle map.
+	void setDisplayRing(int color, int style);
+	/// Gets the style of that ring (DisplayRing).
+	int getDisplayRing() const { return _displayRing; }
+	/// Gets the color of that ring: a palette index, its row is what counts.
+	int getDisplayRingColor() const { return _displayRingColor; }
 	/// Gets the script tag values (read-only).
 	const ScriptValues<BattleUnit> &getScriptValuesRaw() const { return _scriptValues; }
 	/// Lua: the same change of health as the script addHealth.
