@@ -333,6 +333,11 @@ void BattlescapeGenerator::nextStage()
 		bu->setFire(0);
 		bu->setTile(nullptr, _save);
 		bu->setPosition(TileEngine::invalid, false);
+		if (bu->getFactionReturnTurn())
+		{
+			// lent by a mod: the turns are counted from 1 again
+			bu->returnFaction();
+		}
 	}
 
 	// send banned units to timeout

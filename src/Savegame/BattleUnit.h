@@ -121,6 +121,7 @@ private:
 	std::string _displayBadge, _displayLabel;    ///< what a mod shows over the unit on the battle map; picture only
 	int _displayLabelColor = 0;
 	int _displayRing = 0, _displayRingColor = 0; ///< the ring under the unit: its style and its color, the same kind of thing
+	int _factionReturnTurn = 0;                  ///< a mod lent the unit to another side: back at the start of this turn of the battle, 0 is not lent
 	std::vector<BattleItem*> _inventory;
 	BattleItem* _specWeapon[SPEC_WEAPON_MAX];
 	AIModule *_currentAIState;
@@ -770,6 +771,14 @@ public:
 	const std::string& getType() const;
 	/// Convert's unit to a faction
 	void convertToFaction(UnitFaction f);
+	/// A mod lends the unit to another side until the player's turn with this number (SavedBattleGame::lendUnit).
+	void lendToFaction(UnitFaction f, int returnTurn);
+	/// The turn of the battle a lent unit goes back at, 0 for a unit no mod lent.
+	int getFactionReturnTurn() const { return _factionReturnTurn; }
+	/// Back to the original side, whatever took the unit from it.
+	void returnFaction();
+	/// A lent unit does not act on the panic it rolled.
+	void forgetPanic();
 	/// Set health to 0
 	void kill();
 	/// Set health to 0 and set status dead

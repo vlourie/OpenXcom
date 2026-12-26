@@ -480,6 +480,8 @@ public:
 	BattleUnit *createTempUnit(const Unit *rules, UnitFaction faction, int nextUnitId = -1);
 	/// Puts a new unit on the map, the way of an item's spawnUnit. Null when it has no place there; `direction` below 0 is a random one.
 	BattleUnit *placeNewUnit(const Unit *rules, UnitFaction faction, Position position, int checkDirection, int direction, BattleUnit *owner);
+	/// A mod lends a unit to another side for a number of that side's turns; its original side takes it back at once.
+	void lendUnit(BattleUnit *unit, UnitFaction faction, int turns);
 	/// Converts a unit into a unit of another type.
 	BattleUnit *convertUnit(BattleUnit *unit);
 

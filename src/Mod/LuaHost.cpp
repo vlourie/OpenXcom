@@ -591,6 +591,13 @@ int unitGetType(lua_State *L)
 	return 1;
 }
 
+/// The name as the battle shows it: a soldier's own, of anyone else the name of the kind in the player's language.
+int unitGetName(lua_State *L)
+{
+	lua_pushstring(L, checkUnit(L)->getName(LuaScreenState::language()).c_str());
+	return 1;
+}
+
 int unitGetPosition(lua_State *L)
 {
 	const Position pos = checkUnit(L)->getPosition();
@@ -970,6 +977,7 @@ int unitGetSpecialItems(lua_State *L)
 const luaL_Reg UNIT_METHODS[] = {
 	{ "getId", unitGet<&BattleUnit::getId> },
 	{ "getType", unitGetType },
+	{ "getName", unitGetName },
 	{ "getRank", unitGet<&BattleUnit::getRankInt> },
 	{ "getFaction", unitScriptGet<&BattleUnit::LuaApi::getFaction> },
 	{ "getOriginalFaction", unitScriptGet<&BattleUnit::LuaApi::getOriginalFaction> },
@@ -1622,6 +1630,20 @@ int unitGiveItem(lua_State *L)
 	sandbox->charge(L, SPAWN_TICKS);
 	const int done = keepDone(L, 3);
 	return finishQueued(L, done, LuaHost::active()->queueGiveItem(sandbox, battle, unit, rule, done));
+}
+
+/// unit:setFaction(faction[, turns[, done]]): the unit plays `turns` turns for that side, then goes back by itself.
+int unitSetFaction(lua_State *L)
+{
+	auto *battle = checkSpawn(L, "setFaction");
+	auto *sandbox = LuaSandbox::from(L);
+	auto *unit = checkUnit(L);
+	const int faction = checkFaction(L, 2);
+	const int turns = lua_isnoneornil(L, 3) ? 1 : checkInt(L, 3);
+	luaL_argcheck(L, turns >= 1 && turns <= 999, 3, "from 1 to 999 turns");
+	sandbox->charge(L, SPAWN_TICKS);
+	const int done = keepDone(L, 4);
+	return finishQueued(L, done, LuaHost::active()->queueSetFaction(sandbox, battle, unit, faction, turns, done));
 }
 
 /// A part of a tile as a mod names it. R-777: it becomes an index.
@@ -2436,6 +2458,7 @@ const luaL_Reg API2_TILE_REGS[] = {
 
 const luaL_Reg API2_UNIT_REGS[] = {
 	{ "giveItem", unitGiveItem },
+	{ "setFaction", unitSetFaction },
 	{ nullptr, nullptr }
 };
 
@@ -3306,8 +3329,15 @@ int soldierAddStat(lua_State *L)
 	return 0;
 }
 
+int soldierGetName(lua_State *L)
+{
+	lua_pushstring(L, self<Soldier>(L)->getName().c_str());
+	return 1;
+}
+
 const luaL_Reg SOLDIER_METHODS[] = {
 	{ "getId", soldierGetId },
+	{ "getName", soldierGetName },
 	{ "getRank", soldierGetRank },
 	{ "getGender", getInt<&Soldier::getGender> },
 	{ "getLook", getInt<&Soldier::getLook> },
@@ -3870,6 +3900,12 @@ std::string LuaHost::reload()
 	dropQueue();
 	_menuScreens = false;
 	std::fill(std::begin(_handled), std::end(_handled), false);
+	_damageHandlers = false;
+	std::set<std::string> hits;
+	for (Event e : { HIT_UNIT, DAMAGE_UNIT, DAMAGE_SPECIAL_UNIT, HIT_UNIT_AMMO, DAMAGE_UNIT_AMMO, DAMAGE_SPECIAL_UNIT_AMMO })
+	{
+		hits.insert(EVENTS[e].name);
+	}
 	std::set<std::string> names, namesApi1;
 	for (int e = 0; e < EVENT_COUNT; ++e)
 	{
@@ -3917,6 +3953,7 @@ std::string LuaHost::reload()
 			[id](const std::string &text) { Log(LOG_INFO) << "[lua] " << id << ": " << text; },
 			[](int low, int high) { return RNG::generate(low, high); });
 		entry.sandbox->setErrorFn([this, i](const std::string &event, const std::string &text) { noteError(i, event, text); });
+		entry.sandbox->setForecastEvents(hits);
 		if (!entry.sandbox->setup(setupGame, _mod) || (entry.api >= API_WITH_CAPS && !entry.sandbox->setup(setupApi2, nullptr)) || !entry.sandbox->load("main.lua", code))
 		{
 			++failed;
@@ -3929,6 +3966,11 @@ std::string LuaHost::reload()
 		{
 			_handled[e] = _handled[e] || entry.sandbox->hasHandlers(EVENTS[e].name);
 		}
+		_damageHandlers = _damageHandlers || entry.sandbox->breaksForecast();
+	}
+	if (hasDamageHandlers())
+	{
+		Log(LOG_INFO) << "[lua] the AI does not forecast the damage of a shot: a mod handles it without keepAiPrediction";
 	}
 	std::string result = "Lua: " + std::to_string(loaded) + " mods loaded";
 	if (failed > 0)
@@ -3961,6 +4003,7 @@ void LuaHost::park()
 	_parked.screens.swap(_screens);
 	_parked.menuScreens = _menuScreens;
 	std::copy(std::begin(_handled), std::end(_handled), std::begin(_parked.handled));
+	_parked.damageHandlers = _damageHandlers;
 	_parked.on = true;
 }
 
@@ -3979,6 +4022,7 @@ void LuaHost::unpark(bool restore)
 		_screens.swap(_parked.screens);
 		_menuScreens = _parked.menuScreens;
 		std::copy(std::begin(_parked.handled), std::end(_parked.handled), std::begin(_handled));
+		_damageHandlers = _parked.damageHandlers;
 	}
 	else if (!_parked.queue.empty())
 	{
@@ -4120,7 +4164,7 @@ std::string LuaHost::queueBattleOp(const LuaSandbox *sandbox, const SavedBattleG
 		int &inTurn = isTile ? entry.turnTiles : isUnit ? entry.turnUnits : entry.turnItems;
 		const int perCall = isTile ? MAP_TILES_PER_CALL : isUnit ? SPAWN_UNITS_PER_CALL : SPAWN_ITEMS_PER_CALL;
 		const int perTurn = isTile ? MAP_TILES_PER_TURN : isUnit ? SPAWN_UNITS_PER_TURN : SPAWN_ITEMS_PER_TURN;
-		const char *what = isTile ? " changes of tiles" : isUnit ? " units" : " items";
+		const char *what = isTile ? " changes of tiles" : isUnit ? " units" : op.factionTurns ? " items and changes of sides" : " items";
 		if (inCall >= perCall)
 		{
 			return std::string(method) + ": more than " + std::to_string(perCall) + what + " in one call";
@@ -4164,6 +4208,15 @@ std::string LuaHost::queueSpawnUnit(const LuaSandbox *sandbox, const SavedBattle
 	op.faction = faction;
 	op.direction = direction;
 	return queueBattleOp(sandbox, battle, op, "spawnUnit");
+}
+
+std::string LuaHost::queueSetFaction(const LuaSandbox *sandbox, const SavedBattleGame *battle, BattleUnit *unit, int faction, int turns, int done)
+{
+	Pending op{ 0, nullptr, 0, 0, 0, done };
+	op.unit = unit;
+	op.faction = faction;
+	op.factionTurns = turns;
+	return queueBattleOp(sandbox, battle, op, "setFaction");
 }
 
 std::string LuaHost::queueMapOp(const LuaSandbox *sandbox, const SavedBattleGame *battle, const char *method, MapOp mapOp, int x, int y, int z, int part, int id, int set, int value, int done)
@@ -4561,7 +4614,7 @@ void LuaHost::runQueueNow(SavedBattleGame *battle, bool all)
 	std::vector<std::pair<Position, int>> glowing;
 	std::vector<Tile*> tiles;
 	auto *tileEngine = battle->getTileEngine();
-	bool newUnits = false, newParts = false;
+	bool newUnits = false, newParts = false, newSides = false;
 	for (size_t i = 0; i < count; ++i)
 	{
 		const auto &op = now[i];
@@ -4613,9 +4666,15 @@ void LuaHost::runQueueNow(SavedBattleGame *battle, bool all)
 		else if (op.unit)
 		{
 			const auto &units = *battle->getUnits();
-			if (std::find(units.begin(), units.end(), op.unit) == units.end() || op.unit->isOut())
+			if (std::find(units.begin(), units.end(), op.unit) == units.end() || op.unit->isOut() || (op.factionTurns && op.unit->isOutThresholdExceed()))
 			{
 				result.reason = "the unit is gone";
+			}
+			else if (op.factionTurns)
+			{
+				battle->lendUnit(op.unit, (UnitFaction)op.faction, op.factionTurns);
+				result.unit = op.unit;
+				newSides = true;
 			}
 			else
 			{
@@ -4668,7 +4727,13 @@ void LuaHost::runQueueNow(SavedBattleGame *battle, bool all)
 			tileEngine->calculateFOV(glow.first, glow.second, false);
 		}
 	}
-	if ((newUnits || !tiles.empty()) && battle->getBattleState())
+	if (newSides)
+	{
+		// only the player's units carry a light, and only they open the map
+		tileEngine->calculateLighting(LL_UNITS);
+		tileEngine->recalculateFOV();
+	}
+	if ((newUnits || newSides || !tiles.empty()) && battle->getBattleState())
 	{
 		battle->getBattleState()->updateSoldierInfo(false);
 	}
@@ -4683,7 +4748,7 @@ void LuaHost::runQueueNow(SavedBattleGame *battle, bool all)
 			entry.callScreens = 0;
 			const size_t queued = _queue.size();
 			const int errors = entry.sandbox->errorCount();
-			entry.sandbox->callKept(now[i].done, now[i].mapOp != MAP_NONE ? "map done" : now[i].unitRule ? "spawnUnit done" : now[i].unit ? "giveItem done" : now[i].item ? "removeItem done" : "spawnItem done", pushSpawnDone, &results[i]);
+			entry.sandbox->callKept(now[i].done, now[i].mapOp != MAP_NONE ? "map done" : now[i].unitRule ? "spawnUnit done" : now[i].factionTurns ? "setFaction done" : now[i].unit ? "giveItem done" : now[i].item ? "removeItem done" : "spawnItem done", pushSpawnDone, &results[i]);
 			// like a handler: a call that failed asked for nothing
 			if (entry.sandbox->errorCount() != errors)
 			{

@@ -308,6 +308,30 @@ int LuaSandbox::gameOn(lua_State *L)
 	{
 		return luaL_error(L, "unknown event '%s'", event);
 	}
+	bool keepForecast = false;
+	if (!lua_isnoneornil(L, 3))
+	{
+		luaL_checktype(L, 3, LUA_TTABLE);
+		lua_pushnil(L);
+		while (lua_next(L, 3))
+		{
+			if (lua_type(L, -2) != LUA_TSTRING || strcmp(lua_tostring(L, -2), "keepAiPrediction") != 0)
+			{
+				return luaL_error(L, "unknown option '%s' of game.on, there is only keepAiPrediction", lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : luaL_typename(L, -2));
+			}
+			luaL_argcheck(L, lua_isboolean(L, -1), 3, "keepAiPrediction is true or false");
+			keepForecast = lua_toboolean(L, -1);
+			lua_pop(L, 1);
+		}
+		if (keepForecast && !self->_forecastEvents.count(event))
+		{
+			return luaL_error(L, "keepAiPrediction is not for '%s': only for hitUnit, damageUnit, damageSpecialUnit and their ...Ammo", event);
+		}
+	}
+	if (!keepForecast && self->_forecastEvents.count(event))
+	{
+		self->_breaksForecast = true;
+	}
 	lua_getfield(L, LUA_REGISTRYINDEX, HANDLERS_KEY);
 	if (lua_getfield(L, -1, event) == LUA_TNIL)
 	{

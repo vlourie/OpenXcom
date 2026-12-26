@@ -755,6 +755,7 @@ void BattleUnit::load(const YAML::YamlNodeReader& node, const Mod *mod, const Sc
 	setDisplayBadge(reader["displayBadge"].readVal<std::string>(""));
 	setDisplayLabel(reader["displayLabel"].readVal<std::string>(""), reader["displayLabelColor"].readVal<int>(0));
 	setDisplayRing(reader["displayRingColor"].readVal<int>(0), reader["displayRing"].readVal<int>(0));
+	_factionReturnTurn = _faction != _originalFaction ? std::max(0, reader["factionReturnTurn"].readVal<int>(0)) : 0;
 	reader.tryRead("movementType", _movementType);
 	if (const auto& moveCost = reader["moveCost"])
 	{
@@ -928,6 +929,8 @@ void BattleUnit::save(YAML::YamlNodeWriter writer, const ScriptGlobal *shared) c
 		if (_displayRingColor)
 			writer.write("displayRingColor", _displayRingColor);
 	}
+	if (_factionReturnTurn)
+		writer.write("factionReturnTurn", _factionReturnTurn);
 
 	if (_originalMovementType != _movementType)
 		writer.write("movementType", (int)_movementType);
@@ -3063,6 +3066,14 @@ void BattleUnit::prepareNewTurn(bool fullProcess)
 		incTurnsSinceStunned();
 	}
 
+	if (_faction != _originalFaction && _factionReturnTurn)
+	{
+		// lent by a mod: it stays with this side and plays its turn, the rest of the recovery comes on the turn of its own side
+		forgetPanic();
+		updateUnitStats(true, false);
+		return;
+	}
+
 	// don't give it back its TUs or anything this round
 	// because it's no longer a unit of the team getting TUs back
 	if (_faction != _originalFaction)
@@ -5060,6 +5071,54 @@ const std::string& BattleUnit::getType() const
 void BattleUnit::convertToFaction(UnitFaction f)
 {
 	_faction = f;
+	_factionReturnTurn = 0; // the game's own conversion lasts as the game says, not as a mod said before it
+}
+
+/**
+ * A mod lends the unit to another side for a number of turns. Unlike a mind control, the unit keeps getting its time units there.
+ * @param f faction.
+ * @param returnTurn The turn of the battle the unit goes back at the start of.
+ */
+void BattleUnit::lendToFaction(UnitFaction f, int returnTurn)
+{
+	convertToFaction(f);
+	if (_faction != _originalFaction)
+	{
+		_factionReturnTurn = returnTurn;
+	}
+}
+
+/**
+ * Gives the unit back to its original side.
+ */
+void BattleUnit::returnFaction()
+{
+	convertToFaction(_originalFaction);
+	forgetPanic();
+	if (_currentAIState)
+	{
+		if (_faction == FACTION_PLAYER)
+		{
+			delete _currentAIState;
+			_currentAIState = 0;
+		}
+		else
+		{
+			_currentAIState->setTargetFaction(_faction == FACTION_NEUTRAL ? FACTION_HOSTILE : FACTION_PLAYER);
+		}
+	}
+}
+
+/**
+ * A lent unit rolls its panic on the turn of its original side and does not act on it there: the state would wait for
+ * a later turn, of another side.
+ */
+void BattleUnit::forgetPanic()
+{
+	if (_status == STATUS_PANICKING || _status == STATUS_BERSERK)
+	{
+		abortTurn();
+	}
 }
 
 /**

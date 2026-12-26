@@ -25,6 +25,7 @@
 namespace OpenXcom
 {
 
+class Language;
 class LuaSandbox;
 class SavedGame;
 class TextButton;
@@ -52,6 +53,8 @@ public:
 	static size_t openCount();
 	/// For the mod's game.getBattle() and game.getGeoscape(), which have no object to start from.
 	static SavedGame *savedGame();
+	/// The player's language, with or without a screen of the battle.
+	static Language *language();
 
 	unsigned long long getId() const { return _id; }
 	LuaSandbox *getSandbox() const { return _sandbox; }

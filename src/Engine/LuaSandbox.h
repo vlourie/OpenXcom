@@ -68,6 +68,10 @@ public:
 	void setErrorFn(ErrorFn fn) { _onError = std::move(fn); }
 	/// The next fire() may not use math.random: its handlers are called a number of times that is not the game's.
 	bool setNoRandom(bool noRandom) { const bool was = _noRandom; _noRandom = noRandom; return was; }
+	/// The events whose handlers cost the AI its forecast of a shot, unless game.on() got { keepAiPrediction = true }.
+	void setForecastEvents(std::set<std::string> events) { _forecastEvents = std::move(events); }
+	/// A handler of such an event did not promise to keep the forecast.
+	bool breaksForecast() const { return _breaksForecast; }
 	/// Registers the game's types and whatever else the host needs. False if it failed.
 	bool setup(SetupFn fn, void *data);
 	/// Compiles (text only) and runs the mod's code. game.on() works only here.
@@ -136,7 +140,8 @@ private:
 	void writeLog(const std::string &text);
 
 	Limits _limits;
-	std::set<std::string> _events, _handled;
+	std::set<std::string> _events, _handled, _forecastEvents;
+	bool _breaksForecast = false;
 	TextFn _log;
 	RandomFn _random;
 	lua_State *_L = nullptr;

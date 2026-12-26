@@ -97,6 +97,11 @@ SavedGame *LuaScreenState::savedGame()
 	return _game->getSavedGame();
 }
 
+Language *LuaScreenState::language()
+{
+	return _game->getLanguage();
+}
+
 bool LuaScreenState::isOnTop() const
 {
 	// a popup the end of a battle took away is in _all, but was never shown

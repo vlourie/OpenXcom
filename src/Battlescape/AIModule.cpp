@@ -632,7 +632,8 @@ void AIModule::save(YAML::YamlNodeWriter writer) const
 	writer.write("wasHitBy", _wasHitBy);
 	if (_weaponPickedUp)
 		writer.write("weaponPickedUp", _weaponPickedUp);
-	if (_unit->getOriginalFaction() == FACTION_HOSTILE && _unit->getFaction() == FACTION_NEUTRAL && _targetFaction == FACTION_HOSTILE)
+	if ((_unit->getOriginalFaction() == FACTION_HOSTILE && _unit->getFaction() == FACTION_NEUTRAL && _targetFaction == FACTION_HOSTILE)
+		|| _unit->getFactionReturnTurn()) // lent by a mod: whom it fights does not follow from its original side
 	{
 		writer.write("targetFaction", _targetFaction);
 	}

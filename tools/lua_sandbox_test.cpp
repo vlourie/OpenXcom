@@ -24,7 +24,9 @@ static std::string g_lastLog;
 
 static LuaSandbox *make(const LuaSandbox::Limits &limits = {})
 {
-	return new LuaSandbox(limits, { "tick" }, [](const std::string &s) { g_lastLog = s; }, [](int a, int) { return a; });
+	auto *s = new LuaSandbox(limits, { "tick", "hit" }, [](const std::string &s) { g_lastLog = s; }, [](int a, int) { return a; });
+	s->setForecastEvents({ "hit" });
+	return s;
 }
 
 struct Toy { int value = 7; };
@@ -103,6 +105,15 @@ static void run(const char *name, const char *code, Expect expect)
 	g_current = "";
 }
 
+/// Does this main.lua take the AI's forecast away?
+static void forecast(const char *name, const char *code, bool breaks)
+{
+	LuaSandbox *s = make();
+	const bool loaded = s->load("main.lua", code);
+	report(name, loaded && s->breaksForecast() == breaks, loaded ? "прогноз не тот" : g_lastLog.c_str(), 0);
+	delete s;
+}
+
 static void h(const char *name, const std::string &body, Expect expect)
 {
 	const std::string code = "game.on('tick', function(toy)\n" + body + "\nend)";
@@ -140,6 +151,17 @@ int main()
 	run("game.on after load", "game.on('tick', function() game.on('tick', print) end)", ERROR_IN_HANDLER);
 	h("unknown type of load", "assert(_ENV.load==nil)", CLEAN);
 	run("unknown event", "game.on('nope', print)", LOAD_FAILS);
+	run("option of another event", "game.on('tick', print, { keepAiPrediction = true })", LOAD_FAILS);
+	run("unknown option", "game.on('hit', print, { keepAiPredictions = true })", LOAD_FAILS);
+	run("option by number", "game.on('hit', print, { true })", LOAD_FAILS);
+	run("option is not boolean", "game.on('hit', print, { keepAiPrediction = 1 })", LOAD_FAILS);
+	run("options are not a table", "game.on('hit', print, true)", LOAD_FAILS);
+	run("nil and empty options", "game.on('tick', function() end, nil) game.on('tick', function() end, {}) game.on('hit', print, { keepAiPrediction = false })", CLEAN);
+	forecast("forecast: no hit handler", "game.on('tick', print)", false);
+	forecast("forecast: hit handler", "game.on('hit', print)", true);
+	forecast("forecast: kept", "game.on('hit', print, { keepAiPrediction = true })", false);
+	forecast("forecast: kept = false", "game.on('hit', print, { keepAiPrediction = false })", true);
+	forecast("forecast: one of two", "game.on('hit', print, { keepAiPrediction = true }) game.on('hit', print)", true);
 	run("syntax error", "if then", LOAD_FAILS);
 
 	// зависания

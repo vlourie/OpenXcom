@@ -1739,6 +1739,16 @@ void SavedBattleGame::endTurn()
 		AiProbe::turnStage(this, "envi");
 		_turn++;
 		_side = FACTION_PLAYER;
+		for (auto* bu : _units)
+		{
+			if (bu->getFactionReturnTurn() && bu->getFactionReturnTurn() <= _turn)
+			{
+				// what a mod lent goes back, before the sides are counted and get their time units
+				bu->clearVisibleUnits();
+				bu->clearVisibleTiles();
+				bu->returnFaction();
+			}
+		}
 		if (_lastSelectedUnit && _lastSelectedUnit->isSelectable(FACTION_PLAYER, false, false))
 			_selectedUnit = _lastSelectedUnit;
 		else
@@ -1788,7 +1798,7 @@ void SavedBattleGame::endTurn()
 		}
 
 		// Disclaimer: hardcoded!
-		if (bu->getFaction() == FACTION_NEUTRAL && bu->getOriginalFaction() == FACTION_HOSTILE)
+		if (bu->getFaction() == FACTION_NEUTRAL && bu->getOriginalFaction() == FACTION_HOSTILE && !bu->getFactionReturnTurn())
 		{
 			if (_side != FACTION_PLAYER)
 			{
@@ -2402,6 +2412,72 @@ BattleUnit *SavedBattleGame::placeNewUnit(const Unit *rules, UnitFaction faction
 	getTileEngine()->applyGravity(newUnit->getTile());
 	getTileEngine()->calculateFOV(newUnit->getPosition());  //happens fairly rarely, so do a full recalc for units in range to handle the potential unit visible cache issues.
 	return newUnit;
+}
+
+/**
+ * A mod lends a unit to another side. The end of the battle counts it as a mind controlled one: a player's unit lent away is
+ * a living enemy. But it is not given back on its next turn: it plays `turns` turns of the new side and goes back at the
+ * start of the player's turn.
+ * The light and the sight of all units are the caller's, once for all the units it lends.
+ * @param unit Unit on the map, neither dead nor unconscious.
+ * @param faction Side the unit plays for. The original side takes it back at once, whatever took it.
+ * @param turns Number of turns of that side, this one is the first when that side plays it now.
+ */
+void SavedBattleGame::lendUnit(BattleUnit *unit, UnitFaction faction, int turns)
+{
+	const UnitFaction was = unit->getFaction();
+	const bool goesBack = faction == unit->getOriginalFaction();
+	// the sides play in the order of their numbers: one that has played this round starts with the next
+	const int returnTurn = _turn + turns + (_side > faction ? 1 : 0);
+	if (faction == was)
+	{
+		if (!goesBack)
+		{
+			unit->lendToFaction(faction, returnTurn);
+		}
+		return;
+	}
+	if (was == FACTION_PLAYER)
+	{
+		// what only this unit saw is out of the player's sight now
+		for (auto* seen : *unit->getVisibleUnits())
+		{
+			seen->setVisible(false);
+		}
+	}
+	unit->clearVisibleUnits();
+	unit->clearVisibleTiles();
+	unit->setVisible(false);
+	unit->setMindControllerId(0);
+	if (goesBack)
+	{
+		unit->returnFaction();
+	}
+	else
+	{
+		unit->lendToFaction(faction, returnTurn);
+		if (faction != FACTION_PLAYER)
+		{
+			if (!unit->getAIModule())
+			{
+				unit->setAIModule(new AIModule(this, unit, nullptr));
+			}
+			unit->getAIModule()->setTargetFaction(faction == FACTION_HOSTILE ? FACTION_PLAYER : FACTION_HOSTILE);
+		}
+	}
+	if (faction == _side)
+	{
+		unit->recoverTimeUnits();
+		unit->allowReselect();
+		unit->abortTurn(); // resets unit status to STANDING
+	}
+	const bool selected = _selectedUnit == unit;
+	clearUnitSelection(unit);
+	if (selected && _side == FACTION_PLAYER && _battleState)
+	{
+		selectNextPlayerUnit();
+		_battleState->getBattleGame()->cancelAllActions();
+	}
 }
 
 /**

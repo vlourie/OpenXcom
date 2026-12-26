@@ -164,6 +164,8 @@ public:
 	std::string queueRemoveItem(const LuaSandbox *sandbox, const SavedBattleGame *battle, BattleItem *item, int done);
 	/// The same for a new unit. `direction` below 0 is a random one.
 	std::string queueSpawnUnit(const LuaSandbox *sandbox, const SavedBattleGame *battle, const Unit *rule, int x, int y, int z, int faction, int direction, int done);
+	/// The same for a unit that goes to another side for `turns` turns of it.
+	std::string queueSetFaction(const LuaSandbox *sandbox, const SavedBattleGame *battle, BattleUnit *unit, int faction, int turns, int done);
 	/// The same for a change of a tile: the tile's x, y, z; `part`, `id` of the set and `set` as Tile::setMapData has them, `value` of fire and smoke.
 	std::string queueMapOp(const LuaSandbox *sandbox, const SavedBattleGame *battle, const char *method, MapOp mapOp, int x, int y, int z, int part, int id, int set, int value, int done);
 	/// The game's or a mod's picture by its name, null when there is none.
@@ -211,13 +213,9 @@ public:
 	void callScreen(LuaScreenState *screen, int fn, const char *what, bool pure, int widget, int value, const std::string *text);
 	/// Is this the sandbox of a loaded mod? A screen may outlive its Lua only in the eyes of its destructor.
 	bool isRunning(const LuaSandbox *sandbox) const;
-	/// A mod handles the damage or the power of a shot: the AI's forecast of it does not know the result.
-	bool hasDamageHandlers() const
-	{
-		return _handled[HIT_UNIT] || _handled[DAMAGE_UNIT] || _handled[DAMAGE_SPECIAL_UNIT]
-			|| _handled[HIT_UNIT_AMMO] || _handled[DAMAGE_UNIT_AMMO] || _handled[DAMAGE_SPECIAL_UNIT_AMMO]
-			|| _handled[DAMAGE_BONUS_BONUS] || _handled[MELEE_BONUS_BONUS];
-	}
+	/// A mod handles the damage or the power of a shot and did not ask to keep the AI's forecast of it: the forecast does not
+	/// know the result.
+	bool hasDamageHandlers() const { return _damageHandlers || _handled[DAMAGE_BONUS_BONUS] || _handled[MELEE_BONUS_BONUS]; }
 
 private:
 	struct ScreenInfo
@@ -255,6 +253,8 @@ private:
 		/// A new unit instead of an item, at x, y, z.
 		const Unit *unitRule = nullptr;
 		int faction = 0, direction = -1;
+		/// `unit` to `faction` for so many turns instead of an item, 0 for no such change.
+		int factionTurns = 0;
 		/// A change of the tile at x, y, z instead of an item.
 		MapOp mapOp = MAP_NONE;
 		int part = 0, mapId = -1, mapSet = -1, mapValue = 0;
@@ -283,6 +283,8 @@ private:
 	std::vector<std::pair<size_t, size_t>> _screens;
 	bool _menuScreens = false;
 	bool _handled[EVENT_COUNT] = { };
+	/// A handler of a hit without { keepAiPrediction = true }.
+	bool _damageHandlers = false;
 	struct Parked
 	{
 		bool on = false;
@@ -292,6 +294,7 @@ private:
 		std::vector<std::pair<size_t, size_t>> screens;
 		bool menuScreens = false;
 		bool handled[EVENT_COUNT] = { };
+		bool damageHandlers = false;
 	};
 	Parked _parked;
 	std::string _notice, _journal;
