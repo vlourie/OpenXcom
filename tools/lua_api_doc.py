@@ -1091,6 +1091,26 @@ RECIPES = [
              "    unit:setDisplayRing(32, 2)\n"
              "  end\n"
              "end)\n"},
+    {"id": "wounded", "ru": "Значок над раненым бойцом: своя картинка по шагам", "en": "A badge over a wounded soldier: your own picture step by step",
+     "ru_text": "Боец, у которого в начале хода осталось меньше половины здоровья, получает значок над головой, вылеченный его теряет.</p>"
+                "<p>1. Нарисуйте картинку и положите её в папку мода, в <code>Resources</code>. Это PNG с палитрой на 256 цветов (8 бит, «индексированный»), размер от нескольких точек до 32×32, удобно 9×9 или 11×11: размер берётся из самого файла. Цвет номер 0 прозрачный. Остальные цвета игра берёт по номеру из палитры боя, а не из файла: проще всего взять палитру с любой картинки боя вашего мода.</p>"
+                "<p>2. Дайте картинке имя в <code>extraSprites</code>, <code>singleImage: true</code> обязателен. Своё начало имени, как <code>MY_</code>, бережёт от совпадения с другим модом.</p>"
+                "<p>3. Для HD рядом можно положить обычный цветной PNG с прозрачностью, ровно вчетверо больше: <code>hd/UI/my_wounded.png</code>, имя файла как имя картинки, маленькими буквами. Без него в HD будет увеличенный рисунок из шага 1.</p>"
+                "<p>4. Из Lua поставьте значок по этому имени: <code>unit:setDisplayBadge(\"MY_WOUNDED\")</code>. <code>nil</code> снимает. Значок у юнита один, новый заменяет старый, хранится в сейве. Нет такой картинки или она больше 32×32 — ошибка в <code>lua_errors.log</code> с именем и размером.",
+     "en_text": "A soldier with less than half of the health at the start of the turn gets a badge over the head, a healed one loses it.</p>"
+                "<p>1. Draw a picture and put it into the mod's folder, into <code>Resources</code>. It is a PNG with a palette of 256 colors (8 bits, \"indexed\"), from a few pixels to 32×32, 9×9 or 11×11 is handy: the size comes from the file itself. Color number 0 is transparent. The game takes the other colors by their number from the palette of the battle, not from the file: the easiest way is the palette of any battle picture of your mod.</p>"
+                "<p>2. Give the picture a name in <code>extraSprites</code>, <code>singleImage: true</code> is a must. A beginning of your own, like <code>MY_</code>, keeps it apart from another mod's names.</p>"
+                "<p>3. For HD you may add an ordinary color PNG with transparency, exactly four times larger: <code>hd/UI/my_wounded.png</code>, the file is named as the picture, in small letters. Without it HD shows the drawing of step 1 enlarged.</p>"
+                "<p>4. Set the badge from Lua by that name: <code>unit:setDisplayBadge(\"MY_WOUNDED\")</code>. <code>nil</code> takes it off. A unit has one badge, a new one replaces the old one, it is kept in the save. No such picture, or one over 32×32, is an error in <code>lua_errors.log</code> with the name and the size.",
+     "rul": "extraSprites:\n  - type: MY_WOUNDED\n    singleImage: true\n    files:\n      0: Resources/my_wounded.png\n",
+     "code": "game.on(\"newTurnUnit\", function(unit, battle, turn, side)\n"
+             "  if side ~= game.FACTION_PLAYER or unit:getFaction() ~= side then return end\n"
+             "  if unit:getHealth() * 2 < unit:getHealthMax() then\n"
+             "    unit:setDisplayBadge(\"MY_WOUNDED\")\n"
+             "  elseif unit:getDisplayBadge() == \"MY_WOUNDED\" then\n"
+             "    unit:setDisplayBadge(nil)\n"
+             "  end\n"
+             "end)\n"},
     {"id": "breach", "ru": "Бой: на третьем ходу рушатся стены", "en": "Battle: walls fall on the third turn",
      "ru_text": "На третьем ходу рушатся стены вокруг первого солдата: как от взрыва, на их месте остаются обломки, если они есть у стены. Нужны <code>luaApi: 2</code> и <code>luaCaps: [map]</code>. За один вызов можно до 64 изменений, поэтому радиус 2. В обороне базы карту менять нельзя: придёт отказ, он не ошибка мода. Снимете мод: снесённые стены в сохранённом бою останутся.",
      "en_text": "On the third turn the walls around the first soldier fall: as from an explosion, their wreck stays if the wall has one. It takes <code>luaApi: 2</code> and <code>luaCaps: [map]</code>. One call may make up to 64 changes, so the radius is 2. In a base defense the map cannot be changed: a refusal comes, it is not the mod's error. Remove the mod: the fallen walls stay in a saved battle.",
