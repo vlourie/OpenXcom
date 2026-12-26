@@ -71,8 +71,10 @@ public:
 	void play(int channel = -1, int angle = 0, int distance = 0) const;
 	/// Plays it as a shot: with oxceHdShotCut the same sound still playing (the shot before) fades out first.
 	void playShot(int angle) const;
-	/// Remembers the volume Game::setVolume gave the sound channels (a channel faded out by playShot gets it back).
+	/// Remembers the volume Game::setVolume gave the sound channels (playChunk gives it to each sound).
 	static void setChannelVolume(int volume);
+	/// Starts a sound on a channel, a sound channel at the volume of setChannelVolume.
+	static int playChunk(int channel, Mix_Chunk *sound, int loops);
 	/// Stops all sounds.
 	static void stop();
 	/// Plays the sound repeatedly.

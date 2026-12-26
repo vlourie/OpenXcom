@@ -1,0 +1,1 @@
+﻿- The sound of shots no longer jumps in volume. With the option "A shot cuts the sound of the shot before" on, some shots played at full volume however low the "Sound" slider was. Now every sound plays at the slider's volume (ticket XP-000662).

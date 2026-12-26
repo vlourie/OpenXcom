@@ -17,7 +17,6 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "Sound.h"
-#include <atomic>
 #include "Options.h"
 #include "Logger.h"
 #include "Unicode.h"
@@ -28,28 +27,10 @@ namespace OpenXcom
 
 namespace
 {
-/// The channels playShot has faded out (a bit each), the volume Game::setVolume gave the sound channels (-1: not yet)
-std::atomic<unsigned long long> g_faded{ 0 };
-std::atomic<int> g_channelVolume{ -1 };
-bool g_finishedSet = false;
-
-/// Mix_ChannelFinished: a faded channel is back at the slider's volume (SDL_mixer 1.2.12 sets the maximum, R-561).
-void channelFinished(int channel)
-{
-	if (channel < 0 || channel >= 64)
-	{
-		return;
-	}
-	const unsigned long long bit = 1ull << channel;
-	if (g_faded.fetch_and(~bit) & bit)
-	{
-		const int volume = g_channelVolume.load();
-		if (volume >= 0)
-		{
-			Mix_Volume(channel, volume);
-		}
-	}
-}
+/// Channels 0-4 are reserved, with volumes of their own (Game::initAudio, Game::setVolume)
+const int FIRST_SOUND_CHANNEL = 5;
+/// The volume Game::setVolume gave the sound channels (-1: not yet)
+int g_channelVolume = -1;
 }
 
 /**
@@ -150,6 +131,27 @@ void Sound::load(SDL_RWops *rw) {
 }
 
 /**
+ * Starts a sound on a channel, a sound channel at the slider's volume. After a fade (playShot) SDL_mixer 1.2.12 leaves
+ * the channel at the maximum or halfway through the fade (R-561), also when the faded sound ended or was halted during it
+ * (XP-000662), so the volume is given at each start and not when the fade ends.
+ * @param channel Use specified channel, -1 to use any channel
+ * @param sound The sound's data.
+ * @param loops Times to repeat it, -1 for ever.
+ * @return The channel or -1.
+ */
+int Sound::playChunk(int channel, Mix_Chunk *sound, int loops)
+{
+	SDL_LockAudio();	// the mixer must not begin the sound before its volume is set
+	const int chan = Mix_PlayChannel(channel, sound, loops);
+	if (chan >= FIRST_SOUND_CHANNEL && g_channelVolume >= 0)
+	{
+		Mix_Volume(chan, g_channelVolume);
+	}
+	SDL_UnlockAudio();
+	return chan;
+}
+
+/**
  * Plays the contained sound effect.
  * @param channel Use specified channel, -1 to use any channel
  */
@@ -157,7 +159,7 @@ void Sound::play(int channel, int angle, int distance) const
  {
 	if (!Options::mute && chunk())
  	{
-		int chan = Mix_PlayChannel(channel, _sound.get(), 0);
+		int chan = playChunk(channel, _sound.get(), 0);
 		if (chan == -1)
 		{
 			Log(LOG_WARNING) << Mix_GetError();
@@ -183,22 +185,11 @@ void Sound::playShot(int angle) const
 	if (mine)
 	{
 		const int channels = Mix_AllocateChannels(-1);
-		for (int c = 0; c < channels; ++c)
+		for (int c = FIRST_SOUND_CHANNEL; c < channels; ++c)
 		{
 			if (Mix_Playing(c) && Mix_GetChunk(c) == mine)
 			{
-				// SDL_mixer 1.2.12 puts a faded channel's volume at the maximum when the fade ends (R-561):
-				// the channel gives its volume back to the slider when it finishes
-				if (c >= 5 && c < 64)   // 0-4 are reserved, with volumes of their own (Game::setVolume)
-				{
-					g_faded |= 1ull << c;
-					if (!g_finishedSet)
-					{
-						g_finishedSet = true;
-						Mix_ChannelFinished(channelFinished);
-					}
-				}
-				Mix_FadeOutChannel(c, 40);
+				Mix_FadeOutChannel(c, 40);	// the volume it leaves on the channel: playChunk
 			}
 		}
 	}

@@ -930,7 +930,7 @@ namespace
 			Mix_VolumeChunk(chunk, (int)std::lround(volume * MIX_MAX_VOLUME));
 			if (!playing)
 			{
-				channel = Mix_PlayChannel(fixed, chunk, -1);
+				channel = Sound::playChunk(fixed, chunk, -1);
 			}
 		}
 	};
@@ -945,7 +945,7 @@ namespace
 		pick = mix(pick + 0x9E3779B9u);
 		Mix_Chunk *clip = list[pick % list.size()].get();
 		Mix_VolumeChunk(clip, (int)std::lround(clamp01(volume) * MIX_MAX_VOLUME));
-		const int channel = Mix_PlayChannel(-1, clip, 0);
+		const int channel = Sound::playChunk(-1, clip, 0);
 		if (channel >= 0 && Options::StereoSound)
 		{
 			int angle = (int)std::lround(std::max(-1.0f, std::min(1.0f, pan)) * 70);
