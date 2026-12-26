@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Лестницы на выбор</title>
+<meta name="claude:search" content="Лист выбора новых картинок лестниц для OXCE-HD по тикету 659: оригинал, нынешний вид и два новых варианта, снимки из боя. Внизу кнопки ответа, поле заметки и «Готово». Тёмная страница в одну колонку, картинки увеличиваются нажатием. Approval page, art sign-off.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;700&family=PT+Mono&display=swap">
+<style>
+/* Лист решений: тёмный, как экраны игры, чтобы снимки читались. Тот же вид, что у страницы «Решения по тикетам». */
+:root {
+  color-scheme: dark;
+  --bg: #17120d;
+  --panel: #221b13;
+  --line: #41331f;
+  --fg: #efe6d6;
+  --muted: #b3a48c;
+  --brass: #d9ad52;
+  --on-brass: #1c1408;
+  --good: #8fc26a;
+  --sans: "Golos Text", "Segoe UI", Arial, sans-serif;
+  --mono: "PT Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 var(--sans); overflow-x: clip; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 28px 16px 24px; display: grid; gap: 22px; grid-template-columns: minmax(0, 1fr); }
+h1 { margin: 0; font-size: clamp(27px, 5vw, 36px); line-height: 1.12; text-wrap: balance; }
+.lead { margin: 8px 0 0; color: var(--muted); max-width: 66ch; }
+.t { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 18px; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+h2 { margin: 0; font-size: 23px; line-height: 1.25; text-wrap: balance; }
+h3 { margin: 10px 0 0; font-size: 17px; line-height: 1.3; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.num { font: 14px var(--mono); color: var(--brass); }
+.t p { margin: 0; max-width: 72ch; }
+.said { color: var(--muted); font-size: 15px; }
+.figs { display: grid; gap: 10px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.figs.game { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.like { display: grid; gap: 14px 22px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.like > div { display: grid; gap: 8px; align-content: start; grid-template-columns: minmax(0, 1fr); }
+.like .figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+figure { margin: 0; cursor: zoom-in; }
+figure.big { grid-column: 1 / -1; cursor: zoom-out; }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 3px; }
+figcaption { font-size: 14px; padding-top: 4px; }
+figcaption b { font-weight: 500; }
+.q { display: grid; gap: 8px; padding-top: 10px; }
+.qname { font-weight: 700; }
+.opts { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.opt { font: inherit; text-align: left; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 10px 12px; min-height: 44px; cursor: pointer; display: grid; gap: 2px; align-content: start; }
+.opt:hover { border-color: var(--brass); }
+.opt:focus-visible, #copy:focus-visible, #done:focus-visible, .note:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+.opt span { font-size: 14px; color: var(--muted); }
+.opt em { font-style: normal; font-size: 13px; color: var(--good); }
+.opt[aria-pressed="true"] { background: var(--brass); border-color: var(--brass); color: var(--on-brass); }
+.opt[aria-pressed="true"] span, .opt[aria-pressed="true"] em { color: var(--on-brass); }
+.note { display: block; width: 100%; padding: 10px; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 5px; resize: vertical; }
+.bar { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--brass); padding: 10px 16px; }
+.bar > div { max-width: 1120px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+#count { font-weight: 700; font-variant-numeric: tabular-nums; }
+#status { font-size: 14px; color: var(--muted); flex: 1 1 260px; }
+#done, #copy { font: inherit; min-height: 44px; border-radius: 5px; padding: 8px 18px; cursor: pointer; }
+#done { font-weight: 500; color: var(--on-brass); background: var(--brass); border: 0; }
+#done:disabled { opacity: .6; cursor: default; }
+#copy { color: inherit; background: transparent; border: 1px solid currentColor; }
+#answer { width: 100%; font: 13px/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .t { padding: 14px; }
+  .figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .figs.game, .like { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Лестницы: ровные ступени вместо косых</h1>
+    <p class="lead">Тикет 659, «лестница косая». Нарисовал заново всю семью: 68 картинок в 19 наборах. Ступени стоят точно по сетке карты, на стыке соседних клеток нет ни перекоса, ни щели. В игру ничего не поставлено, жду твоего выбора.</p>
+  </header>
+
+  <section class="t">
+    <h2>То самое место из тикета, снято в игре</h2>
+    <p>Бой из сейва игрока, освещение дневное. Картинка увеличивается нажатием.</p>
+    <div class="figs game">
+<!--GAME-->
+    </div>
+  </section>
+
+  <section class="t">
+    <h2>Деревянные лестницы</h2>
+    <p>22 картинки в 11 наборах. А — гладкие ступени, как в оригинале. Б — доски, как ты выбрал в октябре по тикету 331, только ровные. У лестницы из тикета вернулись цоколь, подвальный лаз сбоку и проход под ступенями: в оригинале они есть, у нас пропали.</p>
+<!--WOOD-->
+<!--WOODGATE-->
+    <div class="q"><span class="qname">Деревянные</span><div class="opts" data-q="659 деревянные">
+      <button class="opt" data-v="А"><b>А — гладкие</b></button>
+      <button class="opt" data-v="Б"><b>Б — доски</b><em>рекомендую</em></button>
+      <button class="opt" data-v="не так"><b>Не так</b><span>Что поменять — в заметку.</span></button>
+      <button class="opt" data-v="как сейчас"><b>Оставить как сейчас</b></button>
+    </div></div>
+  </section>
+
+  <section class="t">
+    <h2>Бетонные лестницы</h2>
+    <p>46 картинок в 11 наборах. А — гладкий бетон, как в оригинале. Б — плиты на ступенях и блоки кладки на боку.</p>
+<!--STONE-->
+<!--STONEGATE-->
+    <div class="q"><span class="qname">Бетонные</span><div class="opts" data-q="659 бетонные">
+      <button class="opt" data-v="А"><b>А — гладкий бетон</b><em>рекомендую</em></button>
+      <button class="opt" data-v="Б"><b>Б — плиты и блоки</b></button>
+      <button class="opt" data-v="не так"><b>Не так</b><span>Что поменять — в заметку.</span></button>
+      <button class="opt" data-v="как сейчас"><b>Оставить как сейчас</b></button>
+    </div></div>
+  </section>
+
+  <section class="t">
+    <h2>Такая же беда у лестниц в других местах</h2>
+    <p>Базы, пещеры, корабли, амбары: форма та же, материал другой, поэтому в семью тикета они не вошли. Ступени там тоже рвутся на стыке клеток, край зубчатый. Новых картинок для них ещё нет. Если скажешь, нарисую тем же способом и покажу отдельной страницей.</p>
+    <div class="like">
+<!--LIKE-->
+    </div>
+    <div class="q"><span class="qname">Остальные лестницы</span><div class="opts" data-q="остальные лестницы">
+      <button class="opt" data-v="рисовать"><b>Рисовать и показать</b><em>рекомендую</em></button>
+      <button class="opt" data-v="не сейчас"><b>Не сейчас</b></button>
+    </div></div>
+  </section>
+</div>
+
+<div class="bar"><div>
+  <span id="count">Решено 0 из 3</span>
+  <span id="status">Выбор ещё не сохраняется, загружаю страницу.</span>
+  <button id="done">Готово</button>
+  <button id="copy">Скопировать ответ</button>
+  <div id="answer"></div>
+</div></div>
+
+<script>
+{
+const S = {};
+let doc = null;
+let db = null;
+let touched = false;
+const groups = [...document.querySelectorAll(".opts")];
+const $ = id => document.getElementById(id);
+
+const paint = () => {
+  for (const g of groups) {
+    for (const b of g.querySelectorAll(".opt")) b.setAttribute("aria-pressed", S[g.dataset.q] === b.dataset.v ? "true" : "false");
+  }
+  $("count").textContent = "Решено " + groups.filter(g => S[g.dataset.q]).length + " из " + groups.length;
+  $("answer").textContent = groups.filter(g => S[g.dataset.q] || S[g.dataset.q + " заметка"]).map(g => {
+    const note = S[g.dataset.q + " заметка"];
+    return g.dataset.q + ": " + (S[g.dataset.q] || "без выбора") + (note ? " (заметка: " + note + ")" : "");
+  }).join("; ");
+};
+
+const save = async () => {
+  touched = true;
+  if (!doc) return false;
+  try {
+    await doc.set({ ...S });
+    $("status").textContent = "Сохранено. Когда закончишь, нажми «Готово».";
+    return true;
+  } catch (e) {
+    $("status").textContent = "Не сохранилось. Нажми «Скопировать ответ» и вставь его в чат.";
+    return false;
+  }
+};
+
+for (const g of groups) {
+  g.addEventListener("click", ev => {
+    const b = ev.target.closest(".opt");
+    if (!b) return;
+    S[g.dataset.q] = b.dataset.v;
+    paint();
+    save();
+  });
+  const key = g.dataset.q + " заметка";
+  const t = document.createElement("textarea");
+  t.className = "note";
+  t.id = "note-" + groups.indexOf(g);
+  t.rows = 1;
+  t.placeholder = "Заметка, если нужно";
+  t.setAttribute("aria-label", "Заметка: " + g.dataset.q);
+  t.dataset.key = key;
+  t.addEventListener("input", () => {
+    touched = true;
+    if (t.value.trim()) S[key] = t.value.trim(); else delete S[key];
+    paint();
+  });
+  t.addEventListener("change", save);
+  g.after(t);
+}
+for (const f of document.querySelectorAll("figure")) f.addEventListener("click", () => f.classList.toggle("big"));
+
+$("done").addEventListener("click", async () => {
+  const text = "Готово. " + ($("answer").textContent || "Ничего не отмечено.");
+  $("done").disabled = true;
+  $("status").textContent = "Отправляю. Если появится окно с разрешением, разреши странице писать мне.";
+  const saved = Promise.all([save(), db ? db.doc("choices/stairs659_done").set({ answer: text, at: new Date().toISOString() }).then(() => true, () => false) : false]);
+  let sent = false;
+  try {
+    const comments = window.claude && window.claude.use ? await window.claude.use("comments") : null;
+    if (comments && await comments.canSendToClaude() === "available") {
+      await comments.sendToClaude({ anchor: await comments.anchorFor($("done")), text });
+      sent = true;
+    }
+  } catch (e) { /* ниже честное сообщение */ }
+  const ok = (await saved)[1];
+  $("done").disabled = false;
+  $("status").textContent = sent ? "Принято, я начал делать, как ты отметил."
+    : ok ? "Ответ сохранён, но позвать меня страница не смогла. Напиши в чат «готово»."
+    : "Ответ не сохранился. Нажми «Скопировать ответ» и вставь его в чат.";
+});
+
+$("copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("answer").textContent);
+    $("copy").textContent = "Скопировано";
+    setTimeout(() => { $("copy").textContent = "Скопировать ответ"; }, 1500);
+  } catch (e) {
+    const r = document.createRange();
+    r.selectNodeContents($("answer"));
+    const sel = getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+    $("status").textContent = "Текст выделен, скопируй его сам: Ctrl+C.";
+  }
+});
+
+paint();
+(async () => {
+  db = window.claude && window.claude.use ? await window.claude.use("db") : null;
+  if (!db) {
+    $("status").textContent = "Страница не сохраняет выбор. Нажми «Скопировать ответ» и вставь его в чат.";
+    return;
+  }
+  doc = db.doc("choices/stairs659");
+  $("status").textContent = "Выбор сохраняется сам. Когда закончишь, нажми «Готово».";
+  try {
+    const snap = await doc.get();
+    if (snap.exists) {
+      Object.assign(S, { ...snap.data(), ...S });
+      for (const t of document.querySelectorAll(".note")) if (!t.value) t.value = S[t.dataset.key] || "";
+      paint();
+    }
+    if (touched) save();
+  } catch (e) { /* пустая страница тоже рабочая */ }
+})();
+}
+</script>
+</body>
+</html>

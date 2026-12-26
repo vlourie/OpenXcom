@@ -1,0 +1,1 @@
+﻿- For mod authors: from its own screen a mod can point the battle camera at a tile or at a unit - for example, a click on an enemy in a list closes the window and shows that enemy on the map. The camera never shows an enemy the player does not see, and the game does not change without such a mod (ticket XP-000661).

@@ -18,6 +18,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "Position.h"
+#include <functional>
 
 namespace OpenXcom
 {
@@ -147,5 +148,27 @@ public:
 		return a->getTUCost(false) < b->getTUCost(false);
 	}
 };
+
+/**
+ * A strict weak order for sorting the reachable nodes - time, then energy, then the node's place in the
+ * node array (the tile index). MinNodeCosts above compares both components at once and is not one.
+ */
+class MinNodeCostsTotal
+{
+public:
+	bool operator()(const PathfindingNode *a, const PathfindingNode *b) const
+	{
+		const PathfindingCost ca = a->getTUCost(false), cb = b->getTUCost(false);
+		if (ca.time != cb.time) return ca.time < cb.time;
+		if (ca.energy != cb.energy) return ca.energy < cb.energy;
+		return std::less<const PathfindingNode*>()(a, b);
+	}
+};
+
+/// Does the sum of the three costs fit the 16-bit fields, counted before it is narrowed?
+inline bool pathCostFits(PathfindingCost a, PathfindingCost b, PathfindingCost c)
+{
+	return (int)a.time + b.time + c.time <= 32767 && (int)a.energy + b.energy + c.energy <= 32767;
+}
 
 }

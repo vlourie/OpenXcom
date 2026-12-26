@@ -28,13 +28,16 @@
 #include "../Engine/Exception.h"
 #include "../Engine/Options.h"
 #include "../Engine/RNG.h"
+#include "../Engine/Unicode.h"
 #include "../Battlescape/Pathfinding.h"
 #include "../Battlescape/BattlescapeGame.h"
 #include "../Battlescape/AIModule.h"
+#include "../Battlescape/AiProbe.h"
 #include "../Battlescape/Inventory.h"
 #include "../Battlescape/TileEngine.h"
 #include "../Battlescape/ExplosionBState.h"
 #include "../Mod/Mod.h"
+#include "../Mod/LuaHost.h"
 #include "../Mod/Armor.h"
 #include "../Mod/Unit.h"
 #include "../Mod/RuleEnviroEffects.h"
@@ -44,12 +47,14 @@
 #include "../Mod/RuleSoldier.h"
 #include "../Mod/RuleSoldierBonus.h"
 #include "../Mod/RuleStartingCondition.h"
+#include "../Mod/RuleVoiceSet.h"
 #include "Soldier.h"
 #include "Tile.h"
 #include "SavedGame.h"
 #include "SavedBattleGame.h"
 #include "../Engine/ShaderDraw.h"
 #include "BattleUnitStatistics.h"
+#include "../Battlescape/KnowledgeArmor.h"
 #include "../fmath.h"
 #include "../fallthrough.h"
 
@@ -97,7 +102,12 @@ BattleUnit::BattleUnit(const Mod *mod, Soldier *soldier, int depth, const RuleSt
 	default:             rankbonus =  0; break;
 	}
 
-	_value = soldier->getRules()->getValue() + soldier->getMissions() + rankbonus;
+	_valueKilled = soldier->getRules()->getValue() + soldier->getMissions() + rankbonus;
+	_valueCaptured = 0;
+	_valueCapturedResearched = 0;
+	_valueCivilian = 0;
+	_valueCivilianKilledByXcom = 0;
+	_valueVIP = 0;
 
 
 	for (int i = 0; i < BODYPART_MAX; ++i)
@@ -307,6 +317,16 @@ void BattleUnit::prepareUnitResponseSounds(const Mod *mod)
 	if (!mod->getEnableUnitResponseSounds())
 		return;
 
+	if (_geoscapeSoldier && !_geoscapeSoldier->getVoiceSetType().empty())
+	{
+		const auto* vs = mod->getVoiceSet(_geoscapeSoldier->getVoiceSetType(), false);
+		if (vs)
+		{
+			setUnitAndSoldierVoiceSet(vs);
+			return;
+		}
+	}
+
 	// custom sounds by soldier name
 	bool custom = false;
 	if (mod->getSelectUnitSounds().find(_name) != mod->getSelectUnitSounds().end())
@@ -336,52 +356,89 @@ void BattleUnit::prepareUnitResponseSounds(const Mod *mod)
 	// lower priority: soldier type / unit type
 	if (_geoscapeSoldier)
 	{
-		auto soldierRules = _geoscapeSoldier->getRules();
-		if (_gender == GENDER_MALE)
+		const auto* soldierRules = _geoscapeSoldier->getRules();
+		const auto* soldierTypeVoiceSet = soldierRules->getRandomVoiceSet(_geoscapeSoldier);
+		if (soldierTypeVoiceSet)
 		{
-			_selectUnitSound = soldierRules->getMaleSelectUnitSounds();
-			_startMovingSound = soldierRules->getMaleStartMovingSounds();
-			_selectWeaponSound = soldierRules->getMaleSelectWeaponSounds();
-			_annoyedSound = soldierRules->getMaleAnnoyedSounds();
+			setUnitAndSoldierVoiceSet(soldierTypeVoiceSet);
+		}
+		else if (_gender == GENDER_MALE)
+		{
+			const auto* voiceSetMale = soldierRules->getRandomVoiceSetMale();
+			if (voiceSetMale)
+			{
+				setUnitAndSoldierVoiceSet(voiceSetMale);
+			}
+			else
+			{
+				_selectUnitSound = soldierRules->getMaleSelectUnitSounds();
+				_startMovingSound = soldierRules->getMaleStartMovingSounds();
+				_selectWeaponSound = soldierRules->getMaleSelectWeaponSounds();
+				_annoyedSound = soldierRules->getMaleAnnoyedSounds();
+			}
 		}
 		else
 		{
-			_selectUnitSound = soldierRules->getFemaleSelectUnitSounds();
-			_startMovingSound = soldierRules->getFemaleStartMovingSounds();
-			_selectWeaponSound = soldierRules->getFemaleSelectWeaponSounds();
-			_annoyedSound = soldierRules->getFemaleAnnoyedSounds();
+			const auto* voiceSetFemale = soldierRules->getRandomVoiceSetFemale();
+			if (voiceSetFemale)
+			{
+				setUnitAndSoldierVoiceSet(voiceSetFemale);
+			}
+			else
+			{
+				_selectUnitSound = soldierRules->getFemaleSelectUnitSounds();
+				_startMovingSound = soldierRules->getFemaleStartMovingSounds();
+				_selectWeaponSound = soldierRules->getFemaleSelectWeaponSounds();
+				_annoyedSound = soldierRules->getFemaleAnnoyedSounds();
+			}
 		}
 	}
 	else if (_unitRules)
 	{
-		_selectUnitSound = _unitRules->getSelectUnitSounds();
-		_startMovingSound = _unitRules->getStartMovingSounds();
-		_selectWeaponSound = _unitRules->getSelectWeaponSounds();
-		_annoyedSound = _unitRules->getAnnoyedSounds();
+		const auto* unitVoiceSet = _unitRules->getRandomVoiceSet();
+		if (unitVoiceSet)
+		{
+			setUnitAndSoldierVoiceSet(unitVoiceSet);
+		}
+		else
+		{
+			_selectUnitSound = _unitRules->getSelectUnitSounds();
+			_startMovingSound = _unitRules->getStartMovingSounds();
+			_selectWeaponSound = _unitRules->getSelectWeaponSounds();
+			_annoyedSound = _unitRules->getAnnoyedSounds();
+		}
 	}
 
 	// higher priority: armor
-	if (_gender == GENDER_MALE)
+	const auto* armorVoiceSet = _armor->getRandomVoiceSet(_geoscapeSoldier);
+	if (armorVoiceSet)
 	{
-		if (!_armor->getMaleSelectUnitSounds().empty())
-			_selectUnitSound = _armor->getMaleSelectUnitSounds();
-		if (!_armor->getMaleStartMovingSounds().empty())
-			_startMovingSound = _armor->getMaleStartMovingSounds();
-		if (!_armor->getMaleSelectWeaponSounds().empty())
-			_selectWeaponSound = _armor->getMaleSelectWeaponSounds();
-		if (!_armor->getMaleAnnoyedSounds().empty())
-			_annoyedSound = _armor->getMaleAnnoyedSounds();
+		setUnitAndSoldierVoiceSet(armorVoiceSet);
 	}
 	else
 	{
-		if (!_armor->getFemaleSelectUnitSounds().empty())
-			_selectUnitSound = _armor->getFemaleSelectUnitSounds();
-		if (!_armor->getFemaleStartMovingSounds().empty())
-			_startMovingSound = _armor->getFemaleStartMovingSounds();
-		if (!_armor->getFemaleSelectWeaponSounds().empty())
-			_selectWeaponSound = _armor->getFemaleSelectWeaponSounds();
-		if (!_armor->getFemaleAnnoyedSounds().empty())
-			_annoyedSound = _armor->getFemaleAnnoyedSounds();
+		if (_gender == GENDER_MALE)
+		{
+			if (!_armor->getMaleSelectUnitSounds().empty())
+				_selectUnitSound = _armor->getMaleSelectUnitSounds();
+			if (!_armor->getMaleStartMovingSounds().empty())
+				_startMovingSound = _armor->getMaleStartMovingSounds();
+			if (!_armor->getMaleSelectWeaponSounds().empty())
+				_selectWeaponSound = _armor->getMaleSelectWeaponSounds();
+			if (!_armor->getMaleAnnoyedSounds().empty())
+				_annoyedSound = _armor->getMaleAnnoyedSounds();
+		}
+		else
+		{
+			if (!_armor->getFemaleSelectUnitSounds().empty())
+				_selectUnitSound = _armor->getFemaleSelectUnitSounds();
+			if (!_armor->getFemaleStartMovingSounds().empty())
+				_startMovingSound = _armor->getFemaleStartMovingSounds();
+			if (!_armor->getFemaleSelectWeaponSounds().empty())
+				_selectWeaponSound = _armor->getFemaleSelectWeaponSounds();
+			if (!_armor->getFemaleAnnoyedSounds().empty())
+				_annoyedSound = _armor->getFemaleAnnoyedSounds();
+		}
 	}
 }
 
@@ -462,7 +519,12 @@ BattleUnit::BattleUnit(const Mod *mod, const Unit *unit, UnitFaction faction, in
 		_vip = true;
 	}
 
-	_value = unit->getValue();
+	_valueKilled = unit->getValueKilled();
+	_valueCaptured = unit->getValueCaptured();
+	_valueCapturedResearched = unit->getValueCapturedResearched();
+	_valueCivilian = unit->getValueCivilian();
+	_valueCivilianKilledByXcom = unit->getValueCivilianKilledByXcom();
+	_valueVIP = unit->getValueVIP();
 
 
 	for (int i = 0; i < BODYPART_MAX; ++i)
@@ -599,6 +661,15 @@ void BattleUnit::load(const YAML::YamlNodeReader& node, const Mod *mod, const Sc
 {
 	const auto& reader = node.useIndex();
 	reader.tryRead("id", _id);
+	if (reader["voiceSetID"])
+	{
+		auto voiceSetID = reader["voiceSetID"].readVal<std::string>("");
+		auto* voiceSet = mod->getVoiceSet(voiceSetID, false); // ignore bugged types
+		if (voiceSet)
+		{
+			setUnitAndSoldierVoiceSet(voiceSet);
+		}
+	}
 	reader.tryRead("faction", _faction);
 	reader.tryRead("status", _status);
 	reader.tryRead("wantsToSurrender", _wantsToSurrender);
@@ -681,6 +752,9 @@ void BattleUnit::load(const YAML::YamlNodeReader& node, const Mod *mod, const Sc
 	reader.tryRead("resummonedFakeCivilian", _resummonedFakeCivilian);
 	reader.tryRead("pickUpWeaponsMoreActively", _pickUpWeaponsMoreActively);
 	reader.tryRead("disableIndicators", _disableIndicators);
+	setDisplayBadge(reader["displayBadge"].readVal<std::string>(""));
+	setDisplayLabel(reader["displayLabel"].readVal<std::string>(""), reader["displayLabelColor"].readVal<int>(0));
+	setDisplayRing(reader["displayRingColor"].readVal<int>(0), reader["displayRing"].readVal<int>(0));
 	reader.tryRead("movementType", _movementType);
 	if (const auto& moveCost = reader["moveCost"])
 	{
@@ -692,6 +766,21 @@ void BattleUnit::load(const YAML::YamlNodeReader& node, const Mod *mod, const Sc
 	reader.tryRead("vip", _vip);
 	reader.tryRead("bannedInNextStage", _bannedInNextStage);
 	reader.tryRead("meleeAttackedBy", _meleeAttackedBy);
+	{
+		// AI2-H FAIR KNOWLEDGE: absent in older saves - never seen
+		std::vector<int> seen;
+		reader.tryRead("aiSeen", seen);
+		if (seen.size() == FACTION_MAX * 4)
+		{
+			int old[FACTION_MAX][4];
+			std::copy(&_aiSeen[0][0], &_aiSeen[0][0] + FACTION_MAX * 4, &old[0][0]);
+			for (int i = 0; i < FACTION_MAX * 4; ++i)
+			{
+				_aiSeen[i / 4][i % 4] = seen[i];
+			}
+			logAiSeenChange(old, nullptr, "LOAD", nullptr, -1, -1);
+		}
+	}
 	_scriptValues.load(reader, shared);
 }
 
@@ -703,6 +792,8 @@ void BattleUnit::save(YAML::YamlNodeWriter writer, const ScriptGlobal *shared) c
 {
 	writer.setAsMap();
 	writer.write("id", _id);
+	if (_unitVoiceSet)
+		writer.write("voiceSetID", _unitVoiceSet->getType());
 	writer.write("genUnitType", _type);
 	writer.write("genUnitArmor", _armor->getType());
 	writer.write("faction", _faction);
@@ -823,6 +914,20 @@ void BattleUnit::save(YAML::YamlNodeWriter writer, const ScriptGlobal *shared) c
 		writer.write("pickUpWeaponsMoreActively", _pickUpWeaponsMoreActively);
 	if (_disableIndicators)
 		writer.write("disableIndicators", _disableIndicators);
+	if (!_displayBadge.empty())
+		writer.write("displayBadge", _displayBadge);
+	if (!_displayLabel.empty())
+	{
+		writer.write("displayLabel", _displayLabel);
+		if (_displayLabelColor)
+			writer.write("displayLabelColor", _displayLabelColor);
+	}
+	if (_displayRing)
+	{
+		writer.write("displayRing", _displayRing);
+		if (_displayRingColor)
+			writer.write("displayRingColor", _displayRingColor);
+	}
 
 	if (_originalMovementType != _movementType)
 		writer.write("movementType", (int)_movementType);
@@ -849,6 +954,17 @@ void BattleUnit::save(YAML::YamlNodeWriter writer, const ScriptGlobal *shared) c
 		writer.write("bannedInNextStage", _bannedInNextStage);
 	if (!_meleeAttackedBy.empty())
 		writer.write("meleeAttackedBy", _meleeAttackedBy);
+	if (_aiSeen[0][0] >= 0 || _aiSeen[1][0] >= 0 || _aiSeen[2][0] >= 0)
+	{
+		// AI2-H FAIR KNOWLEDGE: x y z dir per side, x -1 - never seen; written when a side remembers the unit (R2: the
+		// hostile side under the BetterAI row, any side under the bench flag)
+		std::vector<int> seen;
+		for (const auto &s : _aiSeen)
+		{
+			seen.insert(seen.end(), s, s + 4);
+		}
+		writer.write("aiSeen", seen);
+	}
 
 	_scriptValues.save(writer, shared);
 }
@@ -926,6 +1042,28 @@ int BattleUnit::distance3dToUnitSq(BattleUnit* otherUnit) const
 	// PS: targeting involving a player-controlled 2x2 unit/actor was fixed recently, OXC PR #1307 commit dd7f938
 
 	return Position::distanceSq(_pos, otherUnit->getPosition());
+}
+
+/**
+ * Gets the unit's elevation from the terrain.
+ * Terrainlevel goes from 0 to -24. For a larger sized unit, we need to pick the highest terrain level, which is the lowest number...
+ * @param save SavedBattleGame.
+ * @return terrainlevel.
+ */
+int BattleUnit::getTerrainLevel(const SavedBattleGame* save) const
+{
+	int terrainlevel = 0;
+	int size = getArmor()->getSize();
+	for (int x = 0; x < size; x++)
+	{
+		for (int y = 0; y < size; y++)
+		{
+			int l = save->getTile(_pos + Position(x, y, 0))->getTerrainLevel();
+			terrainlevel = std::min(terrainlevel, l);
+		}
+	}
+
+	return terrainlevel;
 }
 
 /**
@@ -1097,7 +1235,8 @@ void BattleUnit::startWalking(int direction, Position destination, SavedBattleGa
 	}
 	else
 	{
-		_direction = direction;
+		// backing up: the hull keeps facing away from the step
+		_direction = _reverseMove ? (direction + 4) % 8 : direction;
 		_status = STATUS_WALKING;
 	}
 	if (_haveNoFloorBelow || direction >= Pathfinding::DIR_UP)
@@ -1137,15 +1276,16 @@ void BattleUnit::keepWalking(SavedBattleGame *savedBattleGame, bool fullWalkCycl
 	else
 	{
 		// diagonal walking takes double the steps
-		middle = 4 + 4 * (_direction % 2);
-		end = 8 + 8 * (_direction % 2);
+		const int moveDir = getMoveDirection();
+		middle = 4 + 4 * (moveDir % 2);
+		end = 8 + 8 * (moveDir % 2);
 		if (isBigUnit())
 		{
-			if (_direction < 1 || _direction > 5)
+			if (moveDir < 1 || moveDir > 5)
 				middle = end;
-			else if (_direction == 5)
+			else if (moveDir == 5)
 				middle = 12;
-			else if (_direction == 1)
+			else if (moveDir == 1)
 				middle = 5;
 			else
 				middle = 1;
@@ -1418,6 +1558,26 @@ bool BattleUnit::isFloating() const
 }
 
 /**
+ * Teleports unit.
+ */
+void BattleUnit::teleport(Tile* tile, SavedBattleGame* saveBattleGame)
+{
+	/*
+	if (isFloating())
+		_status = STATUS_FLYING;
+	else
+		_status = STATUS_WALKING;
+	*/
+
+	_destination = tile->getPosition();
+	_lastPos = _pos;
+	_pos = _destination;
+
+	setTile(tile, saveBattleGame);
+	_status = STATUS_STANDING;
+}
+
+/**
  * Aim. (shows the right hand sprite and weapon holding)
  * @param aiming true/false
  */
@@ -1655,10 +1815,19 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 
 		work.execute(this->getArmor()->getScript<ModScript::HitUnit>(), args);
 
+		if (auto *lua = save->getMod()->getLuaHost())
+		{
+			if (attack.damage_item)
+			{
+				lua->fire(LuaHost::HIT_UNIT_AMMO, args.data, { this, attack.damage_item, attack.weapon_item, attack.attacker, save, attack.skill_rules, orgDamage, type->ResistType, attack.type });
+			}
+			lua->fire(LuaHost::HIT_UNIT, args.data, { this, attack.damage_item, attack.weapon_item, attack.attacker, save, attack.skill_rules, orgDamage, type->ResistType, attack.type });
+		}
+
 		damage = args.getFirst();
 		bodypart = (UnitBodyPart)args.getSecond();
 		side = (UnitSide)args.getThird();
-		if (bodypart >= BODYPART_MAX)
+		if (bodypart < 0 || bodypart >= BODYPART_MAX)
 		{
 			bodypart = {};
 		}
@@ -1676,6 +1845,16 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 	if (bodypartOverride != BODYPART_MAX)
 	{
 		bodypart = bodypartOverride;
+	}
+	if (AiProbe::dmgNote.armed)
+	{
+		AiProbe::dmgNote.reached = true;
+		AiProbe::dmgNote.side = (int)side;
+		AiProbe::dmgNote.part = (int)bodypart;
+		AiProbe::dmgNote.resisted = orgDamage;
+		AiProbe::dmgNote.scripted = damage;
+		AiProbe::dmgNote.armor = getArmor(side);
+		AiProbe::dmgNote.afterArmor = damage;
 	}
 
 
@@ -1726,9 +1905,16 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 		std::get<toTransform>(args.data) += specialDamageTransformChance;
 		std::get<toArmor>(args.data) += type->getArmorPreFinalDamage(damage);
 
-		if (type->ArmorEffectiveness > 0.0f)
+		// the damage type's own effectiveness unless the knowledge armor rule (option oxceKnowledgeArmor) shifts it
+		const float armorEffectiveness = KnowledgeArmor::effectiveness(type, attack.attacker, attack.weapon_item, attack.damage_item,
+			this, save, &KnowledgeArmor::counts);
+		if (armorEffectiveness > 0.0f)
 		{
-			damage -= getArmor(side) * type->ArmorEffectiveness;
+			damage -= getArmor(side) * armorEffectiveness;
+		}
+		if (AiProbe::dmgNote.armed)
+		{
+			AiProbe::dmgNote.afterArmor = damage;
 		}
 
 		if (damage > 0)
@@ -1767,6 +1953,15 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 
 		work.execute(this->getArmor()->getScript<ModScript::DamageUnit>(), args);
 
+		if (auto *lua = save->getMod()->getLuaHost())
+		{
+			if (attack.damage_item)
+			{
+				lua->fire(LuaHost::DAMAGE_UNIT_AMMO, args.data, { this, attack.damage_item, attack.weapon_item, attack.attacker, save, attack.skill_rules, damage, orgDamage, bodypart, side, type->ResistType, attack.type });
+			}
+			lua->fire(LuaHost::DAMAGE_UNIT, args.data, { this, attack.damage_item, attack.weapon_item, attack.attacker, save, attack.skill_rules, damage, orgDamage, bodypart, side, type->ResistType, attack.type });
+		}
+
 		if (!_armor->getPainImmune() || type->IgnorePainImmunity)
 		{
 			setValueMax(_stunlevel, std::get<toStun>(args.data), 0, UnitStats::StunMultipler * _stats.health);
@@ -1777,6 +1972,22 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 		setValueMax(_tu, - std::get<toTime>(args.data), 0, _stats.tu);
 
 		setValueMax(_health, - std::get<toHealth>(args.data), std::min(overKillMinimum, _health), _stats.health); // `std::min` required because of script that could set `_health = -100`, if we do not have "overkill" `-100` become min value allowed by this line, if "overkill" then this line can go lower than this.
+
+		if (_health <= 0)
+		{
+			_deathCause = DeathCause::None;
+			if (!attack.attacker && !attack.weapon_item && !attack.damage_item)
+			{
+				switch (type->ResistType)
+				{
+				case DT_IN: _deathCause = DeathCause::Fire; break;
+				case DT_HE: _deathCause = DeathCause::Explosion; break;
+				case DT_SMOKE: _deathCause = DeathCause::Smoke; break;
+				case DT_ACID: _deathCause = DeathCause::Acid; break;
+				default: _deathCause = DeathCause::Other; break;
+				}
+			}
+		}
 
 		setValueMax(_mana, - std::get<toMana>(args.data), 0, _stats.mana);
 
@@ -1867,6 +2078,7 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 		// AI direct hit tracking
 		std::get<arg_attackerTurnsSinceSpotted>(args.data) = 255;
 		std::get<arg_attackerTurnsLeftSpottedForSnipers>(args.data) = 0;
+		bool directShotReveal = false; // AI2-H FAIR KNOWLEDGE h6: the engine's spot-on-hit below applied (the projectile left the attacker's cell)
 		if (attack.attacker)
 		{
 			std::get<arg_attackerTurnsSinceSpotted>(args.data) = attack.attacker->getTurnsSinceSpottedByFaction(getFaction());
@@ -1884,6 +2096,7 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 				}
 
 				std::get<arg_attackerTurnsSinceSpotted>(args.data) = 0;
+				directShotReveal = true;
 				if (Mod::EXTENDED_SPOT_ON_HIT_FOR_SNIPING > 0)
 				{
 					// 0 = don't spot
@@ -1908,6 +2121,15 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 		}
 
 		work.execute(this->getArmor()->getScript<ModScript::DamageSpecialUnit>(), args);
+
+		if (auto *lua = save->getMod()->getLuaHost())
+		{
+			if (attack.damage_item)
+			{
+				lua->fire(LuaHost::DAMAGE_SPECIAL_UNIT_AMMO, args.data, { this, attack.damage_item, attack.weapon_item, attack.attacker, save, attack.skill_rules, damage, orgDamage, bodypart, side, type->ResistType, attack.type });
+			}
+			lua->fire(LuaHost::DAMAGE_SPECIAL_UNIT, args.data, { this, attack.damage_item, attack.weapon_item, attack.attacker, save, attack.skill_rules, damage, orgDamage, bodypart, side, type->ResistType, attack.type });
+		}
 
 
 		// update state
@@ -1959,6 +2181,15 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 		{
 			attack.attacker->setTurnsSinceSpottedByFaction(getFaction(), std::get<arg_attackerTurnsSinceSpotted>(args.data));
 			attack.attacker->setTurnsLeftSpottedForSnipersByFaction(getFaction(), std::get<arg_attackerTurnsLeftSpottedForSnipers>(args.data));
+			if (std::get<arg_attackerTurnsSinceSpotted>(args.data) == 0 && attack.attacker->getFaction() != getFaction())
+			{
+				// AI2-H FAIR KNOWLEDGE h6: the engine reveals the attacker by turnsSinceSpotted == 0, which an older sighting or cheatTurn
+				// may have left; the victim's side gets the attacker's place only for a direct shot the engine spotted (a script
+				// un-spotting it keeps it hidden) or while the side sees the attacker now - the gate checks the latter
+				attack.attacker->updateHonestKnownPosition(getFaction(), save,
+					directShotReveal ? AI_REVEAL_DIRECT_SHOT : AI_REVEAL_ATTACKER_SEEN, this,
+					(int)attack.type, attack.weapon_item ? attack.weapon_item->getId() : -1);
+			}
 		}
 	}
 
@@ -2084,6 +2315,17 @@ void BattleUnit::instaFalling()
 int BattleUnit::getFallingPhase() const
 {
 	return _fallPhase;
+}
+
+/**
+ * HD render (ticket XP-000252): the unit is already dead or out cold (instaFalling), only its fall is
+ * shown frame by frame. Nothing but the picture reads this.
+ * @param phase The frame of the fall; -1 - the show ends on the last one.
+ */
+void BattleUnit::setShownFall(int phase)
+{
+	_fallShown = phase >= 0;
+	_fallPhase = _fallShown ? std::min(phase, _armor->getDeathFrames() - 1) : _armor->getDeathFrames() - 1;
 }
 
 /**
@@ -2564,7 +2806,8 @@ int BattleUnit::getAccuracyModifier(const BattleItem *item) const
 			}
 		}
 	}
-	return std::max(10, 25 * _health / getBaseStats()->health + 75 + -10 * wounds);
+	// health 0 is a rule of the mods (a unit that is only a death animation)
+	return std::max(10, 25 * _health / std::max<int>(1, getBaseStats()->health) + 75 + -10 * wounds);
 }
 
 /**
@@ -2628,9 +2871,32 @@ int BattleUnit::getFatalWounds() const
  */
 double BattleUnit::getReactionScore() const
 {
+	return reactionScore(getBaseStats()->reactions, getTimeUnits(), getBaseStats()->tu);
+}
+
+/**
+ * The one formula of reaction fire: the score of a unit by its time units, and what a reaction of some cost
+ * takes from that score.
+ * A unit without time units (mods have such: max TU 0) has no score - 0, and not 0 / 0.
+ * @return Reaction score.
+ */
+double BattleUnit::reactionScore(int reactions, int timeUnits, int maxTimeUnits)
+{
+	if (maxTimeUnits <= 0)
+	{
+		return 0.0;
+	}
 	//(Reactions Stat) x (Current Time Units / Max TUs)
-	double score = ((double)getBaseStats()->reactions * (double)getTimeUnits()) / (double)getBaseStats()->tu;
-	return score;
+	return ((double)reactions * (double)timeUnits) / (double)maxTimeUnits;
+}
+
+/**
+ * Does the unit take part in reaction fire? One without time units does not: it does not react, and nothing
+ * reacts to it (as it was while its score was 0 / 0, which no comparison holds for).
+ */
+bool BattleUnit::hasReactionFire() const
+{
+	return getBaseStats()->tu > 0;
 }
 
 /**
@@ -2678,8 +2944,11 @@ void BattleUnit::prepareEnergy(int energy)
  */
 void BattleUnit::prepareHealth(int health)
 {
-	// suffer from fatal wounds
+	// Remember which step was lethal without rolling fire damage a second time.
+	const bool alive = _health > 0;
+	const bool recoveryLethal = alive && health <= -_health;
 	health -= getFatalWounds();
+	const bool woundsLethal = alive && health <= -_health;
 
 	// suffer from fire
 	if (!_hitByFire && _fire > 0)
@@ -2689,6 +2958,14 @@ void BattleUnit::prepareHealth(int health)
 	}
 
 	setValueMax(_health, health, -UnitStats::OverkillMultipler * _stats.health, _stats.health);
+	if (alive)
+	{
+		_deathCause = DeathCause::None;
+		if (_health <= 0)
+		{
+			_deathCause = recoveryLethal ? DeathCause::Other : (woundsLethal ? DeathCause::Bleeding : DeathCause::Fire);
+		}
+	}
 
 	// if unit is dead, AI state should be gone
 	if (_health <= 0 && _currentAIState)
@@ -2955,6 +3232,90 @@ int BattleUnit::getFire() const
 }
 
 /**
+ * Sets the shield charge value to display in the inventory screen.
+ * Set by mod scripts via Tag.UNIT_ENERGY_SHIELD_HP mirroring.
+ */
+void BattleUnit::setDisplayShieldHp(int hp)
+{
+	_displayShieldHp = hp;
+}
+
+/**
+ * Gets the shield charge value to display in the inventory screen.
+ */
+int BattleUnit::getDisplayShieldHp() const
+{
+	return _displayShieldHp;
+}
+
+/**
+ * Sets the shield max capacity to display in the inventory screen.
+ * Set by mod scripts via Tag.ARMOR_ENERGY_SHIELD_CAPACITY mirroring.
+ */
+void BattleUnit::setDisplayShieldCapacity(int capacity)
+{
+	_displayShieldCapacity = capacity;
+}
+
+/**
+ * Gets the shield max capacity to display in the inventory screen.
+ */
+int BattleUnit::getDisplayShieldCapacity() const
+{
+	return _displayShieldCapacity;
+}
+
+/**
+ * Sets the picture a mod shows over the unit on the battle map (Map::drawUnitMarks). Nothing in the game reads it but the
+ * picture; it is kept in the save, so a mod sets it once.
+ * @param sprite The name of a picture (extraSprites or the game's own), empty: none.
+ */
+void BattleUnit::setDisplayBadge(const std::string &sprite)
+{
+	_displayBadge = sprite.size() <= 64 && Unicode::isValidUTF8(sprite) ? sprite : std::string();
+}
+
+/**
+ * Sets the short text a mod shows by the unit on the battle map. Picture only and kept in the save, as the badge.
+ * @param text The name of a string (STR_...) or the text itself, empty: none. The map shows its first DISPLAY_LABEL_MAX letters.
+ * @param color An index of the battle's palette: the letters take the shades of its row (0-15 white, 16-31 yellow and so on).
+ */
+void BattleUnit::setDisplayLabel(const std::string &text, int color)
+{
+	_displayLabel.clear();
+	_displayLabelColor = 0;
+	if (text.size() > 256 || !Unicode::isValidUTF8(text))
+	{
+		return;
+	}
+	// no line breaks and no colour codes of the game's text: the label is one line of one colour
+	UString clean;
+	for (UCode c : Unicode::convUtf8ToUtf32(text))
+	{
+		if (c >= 32 && clean.size() < 64)
+		{
+			clean += c;
+		}
+	}
+	if (!clean.empty())
+	{
+		_displayLabel = Unicode::convUtf32ToUtf8(clean);
+		_displayLabelColor = Clamp(color, 0, 255);
+	}
+}
+
+/**
+ * Sets the ring a mod shows on the floor under the unit (Map::drawUnit). Picture only and kept in the save, as the badge.
+ * @param color An index of the battle's palette, its row is what counts, as with the label.
+ * @param style DisplayRing: none, steady, pulsing; anything else is none.
+ */
+void BattleUnit::setDisplayRing(int color, int style)
+{
+	_displayRing = style == DISPLAY_RING_STEADY || style == DISPLAY_RING_PULSE ? style : DISPLAY_RING_NONE;
+	_displayRingColor = _displayRing ? Clamp(color, 0, 255) : 0;
+}
+
+/**
  * Get the pointer to the vector of inventory items.
  * @return pointer to vector.
  */
@@ -3036,7 +3397,10 @@ bool BattleUnit::addItem(BattleItem *item, const Mod *mod, bool allowSecondClip,
 	// their loadouts are defined in the rulesets and more or less set in stone.
 	if (isStandardPlayerUnit)
 	{
-		weight = getCarriedWeight() + item->getTotalWeight();
+		if (!Mod::EXTENDED_IGNORE_OVERWEIGHT_RULE)
+		{
+			weight = getCarriedWeight() + item->getTotalWeight();
+		}
 		// allow all weapons to be loaded by avoiding this check,
 		// they'll return false later anyway if the unit has something in his hand.
 		if (rule->getBattleType() != BT_FIREARM && rule->getBattleType() != BT_MELEE)
@@ -3265,8 +3629,14 @@ void BattleUnit::think(BattleAction *action)
 	{
 		// only perform once per turn
 		_aiMedikitUsed = true;
-		while (_currentAIState->medikit_think(BMT_HEAL)) {}
-		while (_currentAIState->medikit_think(BMT_STIMULANT)) {}
+		int used = 0;
+		AiProbe::medikitBefore(this, BMT_HEAL);
+		while (_currentAIState->medikit_think(BMT_HEAL)) { ++used; }
+		AiProbe::medikitAfter(this, BMT_HEAL, used);
+		used = 0;
+		AiProbe::medikitBefore(this, BMT_STIMULANT);
+		while (_currentAIState->medikit_think(BMT_STIMULANT)) { ++used; }
+		AiProbe::medikitAfter(this, BMT_STIMULANT, used);
 	}
 	_currentAIState->think(action);
 }
@@ -3291,6 +3661,17 @@ void BattleUnit::setAIModule(AIModule *ai)
 AIModule *BattleUnit::getAIModule() const
 {
 	return _currentAIState;
+}
+
+/**
+ * Increases the AI walk abort counter.
+ */
+void BattleUnit::increaseAIWalkAbortCounter()
+{
+	if (_currentAIState)
+	{
+		_currentAIState->increaseWalkAbortCounter();
+	}
 }
 
 /**
@@ -4136,6 +4517,11 @@ bool BattleUnit::postMissionProcedures(const Mod *mod, SavedGame *geoscape, Save
 
 		work.execute(getArmor()->getScript<ModScript::ReturnFromMissionUnit>(), arg);
 
+		if (auto *lua = battle->getMod()->getLuaHost())
+		{
+			lua->fire(LuaHost::RETURN_FROM_MISSION_UNIT, arg.data, { this, battle, s });
+		}
+
 		ref = arg.data;
 	}
 
@@ -4422,15 +4808,6 @@ int BattleUnit::getLoftemps(int entry) const
 }
 
 /**
-  * Get the unit's value. Used for score at debriefing.
-  * @return value score
-  */
-int BattleUnit::getValue() const
-{
-	return _value;
-}
-
-/**
  * Get the unit's death sounds.
  * @return List of sound IDs.
  */
@@ -4690,6 +5067,10 @@ void BattleUnit::convertToFaction(UnitFaction f)
 */
 void BattleUnit::kill()
 {
+	if (_health > 0)
+	{
+		_deathCause = DeathCause::Other;
+	}
 	_health = 0;
 }
 
@@ -4791,7 +5172,7 @@ int BattleUnit::getCarriedWeight(BattleItem *draggingItem) const
 /**
  * Set default state on unit.
  */
-void BattleUnit::resetTurnsSince()
+void BattleUnit::resetTurnsSince(const SavedBattleGame *save, const char *reason)
 {
 	for (auto& since : _turnsSinceSpotted)
 	{
@@ -4801,6 +5182,13 @@ void BattleUnit::resetTurnsSince()
 	{
 		left = 0;
 	}
+	int old[FACTION_MAX][4];
+	std::copy(&_aiSeen[0][0], &_aiSeen[0][0] + FACTION_MAX * 4, &old[0][0]);
+	for (auto& seen : _aiSeen)
+	{
+		seen[0] = seen[1] = seen[2] = seen[3] = -1;
+	}
+	logAiSeenChange(old, save, reason, nullptr, -1, -1);
 	//_turnsSinceStunned is reset elsewhere
 }
 
@@ -4920,12 +5308,147 @@ int BattleUnit::getTurnsLeftSpottedForSnipersByFaction(UnitFaction faction) cons
 }
 
 /**
+ * AI2-H FAIR KNOWLEDGE h6: the single write gate of honest memory - the side gets this unit's place and facing only for a
+ * proven reveal. FOV and REACTION come from inside the engine's visibility branches; DIRECT_SHOT only where the engine itself
+ * spots the shooter on a hit (BattleUnit::damage). ATTACKER_SEEN and KILLER_SEEN are no proof of the place by themselves (the
+ * engine reveals by turnsSinceSpotted, which an older sighting, cheatTurn or kill attribution may have zeroed): they write only
+ * while a unit of the side has this unit on its visible list. A refused reveal writes nothing and logs one deny line.
+ * Never reads turnsSinceSpotted; the cheat has no reveal kind. Called at every honest observation, so a visible walker is
+ * remembered at each step.
+ */
+bool BattleUnit::updateHonestKnownPosition(UnitFaction side, const SavedBattleGame *save, AiReveal why, const BattleUnit *observer, int a, int b)
+{
+	if (side < 0 || side >= FACTION_MAX || !AiProbe::fairFor(side))
+	{
+		return false;
+	}
+	const char *reason = "?";
+	const char *basis = nullptr;
+	switch (why)
+	{
+	case AI_REVEAL_FOV:
+		reason = "OBSERVATION_FOV";
+		basis = "fov";
+		break;
+	case AI_REVEAL_REACTION:
+		reason = "OBSERVATION_REACTION";
+		basis = "reaction";
+		break;
+	case AI_REVEAL_DIRECT_SHOT:
+		reason = "DIRECT_SHOT_REVEAL";
+		basis = "shot_from_cell";
+		break;
+	case AI_REVEAL_ATTACKER_SEEN:
+		reason = "HIT_REVEAL";
+		basis = AiProbe::fairSideSeesNow(save, side, this) ? "seen_now" : nullptr;
+		break;
+	case AI_REVEAL_KILLER_SEEN:
+		reason = "KILL_REVEAL";
+		basis = AiProbe::fairSideSeesNow(save, side, this) ? "seen_now" : nullptr;
+		break;
+	}
+	const bool change = _aiSeen[side][0] != _pos.x || _aiSeen[side][1] != _pos.y || _aiSeen[side][2] != _pos.z || _aiSeen[side][3] != _direction;
+	if (!basis)
+	{
+		AiProbe::fairDeny(save, this, side, reason, _aiSeen[side], change, observer, a, b);
+		return false;
+	}
+	int old[FACTION_MAX][4];
+	std::copy(&_aiSeen[0][0], &_aiSeen[0][0] + FACTION_MAX * 4, &old[0][0]);
+	_aiSeen[side][0] = _pos.x;
+	_aiSeen[side][1] = _pos.y;
+	_aiSeen[side][2] = _pos.z;
+	_aiSeen[side][3] = _direction;
+	logAiSeenChange(old, save, reason, observer, a, b, basis);
+	return true;
+}
+
+/**
+ * h5: the memory-write line - for every side whose memory of this unit differs from old, one [AITRACE] line. Reads only.
+ * h6: plus the reveal basis of the write.
+ */
+void BattleUnit::logAiSeenChange(const int (&old)[FACTION_MAX][4], const SavedBattleGame *save, const char *reason, const BattleUnit *observer, int a, int b,
+	const char *basis) const
+{
+	for (int f = 0; f < FACTION_MAX; ++f)
+	{
+		if (!std::equal(&old[f][0], &old[f][0] + 4, &_aiSeen[f][0]))
+		{
+			AiProbe::fairWrite(save, this, f, reason, old[f], _aiSeen[f], observer, a, b, basis);
+		}
+	}
+}
+
+/**
+ * AI2-H FAIR KNOWLEDGE: where the side last honestly saw this unit.
+ */
+bool BattleUnit::getAiSeen(UnitFaction side, Position &pos, int &dir) const
+{
+	if (side < 0 || side >= FACTION_MAX || _aiSeen[side][0] < 0)
+	{
+		return false;
+	}
+	pos = Position(_aiSeen[side][0], _aiSeen[side][1], _aiSeen[side][2]);
+	dir = _aiSeen[side][3];
+	return true;
+}
+
+/**
+ * AI2-H FAIR KNOWLEDGE: the side reached for the unit at the remembered place and found nobody there - forget the place.
+ */
+void BattleUnit::forgetAiSeen(UnitFaction side, const SavedBattleGame *save, const BattleUnit *observer)
+{
+	if (side < 0 || side >= FACTION_MAX)
+	{
+		return;
+	}
+	int old[FACTION_MAX][4];
+	std::copy(&_aiSeen[0][0], &_aiSeen[0][0] + FACTION_MAX * 4, &old[0][0]);
+	_aiSeen[side][0] = _aiSeen[side][1] = _aiSeen[side][2] = _aiSeen[side][3] = -1;
+	logAiSeenChange(old, save, "FORGET_PROBE", observer, -1, -1);
+}
+
+/**
  * Get this unit's original Faction.
  * @return original faction
  */
 UnitFaction BattleUnit::getOriginalFaction() const
 {
 	return _originalFaction;
+}
+
+/**
+ * Set unit voice set. Propagate to geoscape soldier if possible.
+ */
+void BattleUnit::setUnitAndSoldierVoiceSet(const RuleVoiceSet* voiceSet)
+{
+	_unitVoiceSet = voiceSet;
+
+	if (voiceSet)
+	{
+		// set also on the soldier if it exists, so that the voice set is persisted beyond a single battle
+		if (_geoscapeSoldier)
+		{
+			_geoscapeSoldier->setVoiceSetType(voiceSet->getType());
+		}
+
+		_selectUnitSound = voiceSet->getSelectUnitSounds();
+		_startMovingSound = voiceSet->getStartMovingSounds();
+		_selectWeaponSound = voiceSet->getSelectWeaponSounds();
+		_annoyedSound = voiceSet->getAnnoyedSounds();
+	}
+	else
+	{
+		if (_geoscapeSoldier)
+		{
+			_geoscapeSoldier->setVoiceSetType("");
+		}
+
+		_selectUnitSound = { };
+		_startMovingSound = { };
+		_selectWeaponSound = { };
+		_annoyedSound = { };
+	}
 }
 
 /**
@@ -5316,6 +5839,22 @@ void BattleUnit::calculateEnviDamage(Mod *mod, SavedBattleGame *save)
 int BattleUnit::getTurnCost() const
 {
 	return _armor->getTurnCost();
+}
+
+/**
+ * Gets the cost of turning the unit (not a turret) to face a position: the steps of the shorter way round
+ * (as BattleUnit::turn takes them) times the cost of a step. Pure getters, no RNG.
+ * @param target Position to face.
+ * @return Time units.
+ */
+int BattleUnit::getTurnCostTo(Position target) const
+{
+	int turnCost = std::abs(_direction - directionTo(target));
+	if (turnCost > 4)
+	{
+		turnCost = 8 - turnCost;
+	}
+	return turnCost * getTurnCost();
 }
 
 /**
@@ -6181,6 +6720,20 @@ void isAimingScript(const BattleUnit *bu, int &ret)
 	ret = 0;
 }
 
+void setDisplayBadgeScript(BattleUnit *bu, ScriptText sprite)
+{
+	if (bu)
+	{
+		bu->setDisplayBadge(sprite);
+	}
+}
+void setDisplayLabelScript(BattleUnit *bu, ScriptText text, int color)
+{
+	if (bu)
+	{
+		bu->setDisplayLabel(text, color);
+	}
+}
 void makeVisibleScript(BattleUnit *bu)
 {
 	if (bu)
@@ -6610,6 +7163,59 @@ std::string debugDisplayScript(const BattleUnit* bu)
 
 } // namespace
 
+const BattleUnit::LuaApi &BattleUnit::luaApi()
+{
+	static const LuaApi api = {
+		&setBaseStatScript<&BattleUnit::_tu, &UnitStats::tu>,
+		&addBaseStatScript<&BattleUnit::_tu, &UnitStats::tu>,
+		&setBaseStatScript<&BattleUnit::_health, &UnitStats::health>,
+		&addBaseStatScript<&BattleUnit::_health, &UnitStats::health>,
+		&setBaseStatScript<&BattleUnit::_health, &UnitStats::health, UnitStats::OverkillMultipler>,
+		&addBaseStatScript<&BattleUnit::_health, &UnitStats::health, UnitStats::OverkillMultipler>,
+		&setBaseStatScript<&BattleUnit::_mana, &UnitStats::mana>,
+		&addBaseStatScript<&BattleUnit::_mana, &UnitStats::mana>,
+		&setBaseStatScript<&BattleUnit::_energy, &UnitStats::stamina>,
+		&addBaseStatScript<&BattleUnit::_energy, &UnitStats::stamina>,
+		&setStunScript<&BattleUnit::_stunlevel>,
+		&addStunScript<&BattleUnit::_stunlevel>,
+		&setBaseStatRangeScript<&BattleUnit::_morale, 0, 100>,
+		&addBaseStatRangeScript<&BattleUnit::_morale, 0, 100>,
+		&setFireScript,
+		&setArmorValueScript,
+		&addArmorValueScript,
+		&setFatalWoundScript,
+		&addFatalWoundScript,
+		&getStunMaxScript,
+		&isStunnedScript,
+		&isKilledScript,
+		&getFactionScript,
+		&getOriginalFactionScript,
+		&getArmorValueScript,
+		&getArmorValueMaxScript,
+		&getFatalWoundScript,
+		&setMovmentTypeScript,
+		&setSpawnUnitInstantRespawnScript,
+		&setSpawnUnitFactionScript,
+		&setBaseStatRangeArrayScript<&BattleUnit::_turnsSinceSpotted, FACTION_HOSTILE, 0, 255>,
+		&setBaseStatRangeArrayScript<&BattleUnit::_turnsLeftSpottedForSnipers, FACTION_HOSTILE, 0, 255>,
+		&setBaseStatRangeScript<&BattleUnit::_turnsSinceStunned, 0, 255>,
+		&setArmorValueMaxScript,
+		&getFatalWoundMaxScript,
+		&setSpawnUnitScript,
+	};
+	return api;
+}
+
+void BattleUnit::luaSetStat(UnitStats::Ptr stat, int value)
+{
+	_stats.*stat = value;
+	int *current = stat == &UnitStats::tu ? &_tu : stat == &UnitStats::stamina ? &_energy : stat == &UnitStats::health ? &_health : stat == &UnitStats::mana ? &_mana : nullptr;
+	if (current && *current > value)
+	{
+		*current = value;
+	}
+}
+
 /**
  * Register BattleUnit in script parser.
  * @param parser Script parser.
@@ -6788,12 +7394,21 @@ void BattleUnit::ScriptRegister(ScriptParserBase* parser)
 
 	bu.add<&BattleUnit::getTurnsSinceSpottedByFaction>("getTurnsSinceSpottedByFaction");
 	bu.add<&BattleUnit::setTurnsSinceSpottedByFaction>("setTurnsSinceSpottedByFaction");
+	bu.add<&BattleUnit::setDisplayShieldHp>("setDisplayShieldHp");
+	bu.add<&BattleUnit::getDisplayShieldHp>("getDisplayShieldHp");
+	bu.add<&BattleUnit::setDisplayShieldCapacity>("setDisplayShieldCapacity");
+	bu.add<&BattleUnit::getDisplayShieldCapacity>("getDisplayShieldCapacity");
+	bu.add<&setDisplayBadgeScript>("setDisplayBadge");
+	bu.add<&setDisplayLabelScript>("setDisplayLabel");
+	bu.add<&BattleUnit::setDisplayRing>("setDisplayRing");
+	bu.add<&BattleUnit::getDisplayRing>("getDisplayRing");
+	bu.add<&BattleUnit::getDisplayRingColor>("getDisplayRingColor");
 
 	bu.add<&BattleUnit::getTurnsLeftSpottedForSnipers>("getTurnsLeftSpottedForSnipers");
 	bu.add<&setBaseStatRangeArrayScript<&BattleUnit::_turnsLeftSpottedForSnipers, FACTION_HOSTILE, 0, 255>>("setTurnsLeftSpottedForSnipers");
 
 	bu.add<&BattleUnit::getTurnsLeftSpottedForSnipersByFaction>("getTurnsLeftSpottedForSnipersByFaction");
-	bu.add<&BattleUnit::setTurnsLeftSpottedForSnipersByFaction>("setTTurnsLeftSpottedForSnipersByFaction");
+	bu.add<&BattleUnit::setTurnsLeftSpottedForSnipersByFaction>("setTurnsLeftSpottedForSnipersByFaction");
 
 	bu.addField<&BattleUnit::_turnsSinceStunned>("getTurnsSinceStunned");
 	bu.add<&setBaseStatRangeScript<&BattleUnit::_turnsSinceStunned, 0, 255>>("setTurnsSinceStunned");
