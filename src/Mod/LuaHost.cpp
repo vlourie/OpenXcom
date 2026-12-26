@@ -45,6 +45,8 @@
 #include "../fmath.h"
 #include "../Battlescape/BattlescapeGame.h"
 #include "../Battlescape/BattlescapeState.h"
+#include "../Battlescape/Camera.h"
+#include "../Battlescape/Map.h"
 #include "../Battlescape/TileEngine.h"
 #include "../Engine/CrossPlatform.h"
 #include "../Engine/Game.h"
@@ -1334,6 +1336,44 @@ int battleFlashMessage(lua_State *L)
 	return 0;
 }
 
+/// The view goes to a place of the map, as from the button of a seen enemy; false when there is no battle screen.
+/// The map is only marked: it draws itself in its own time, not in the middle of a handler.
+bool focusCamera(SavedBattleGame *battle, Position pos)
+{
+	auto *state = battle->getBattleState();
+	if (!state || g_noScreen)
+	{
+		return false;
+	}
+	state->getMap()->getCamera()->focusOn(pos, false);
+	state->getMap()->invalidate();
+	LuaScreenState::noteCamera();
+	return true;
+}
+
+/// battle:centerCamera(x, y, z): the view goes to the tile.
+int battleCenterCamera(lua_State *L)
+{
+	checkWritable(L);
+	auto *battle = checkBattle(L);
+	const int x = checkInt(L, 2), y = checkInt(L, 3), z = checkInt(L, 4);
+	// Position keeps short numbers: one past them would wrap into the map
+	luaL_argcheck(L, x >= 0 && y >= 0 && z >= 0 && x < battle->getMapSizeX() && y < battle->getMapSizeY() && z < battle->getMapSizeZ(), 2, "outside the map");
+	lua_pushboolean(L, focusCamera(battle, Position(x, y, z)));
+	return 1;
+}
+
+/// battle:centerOnUnit(unit): the view goes to the unit; false and no move for one the player does not see, or off the map.
+int battleCenterOnUnit(lua_State *L)
+{
+	checkWritable(L);
+	auto *battle = checkBattle(L);
+	const auto *unit = checkOtherUnit(L);
+	const bool shown = !unit->isOut() && unit->getPosition().x >= 0 && (unit->getVisible() || battle->getDebugMode());
+	lua_pushboolean(L, shown && focusCamera(battle, unit->getPosition()));
+	return 1;
+}
+
 int battleGetTile(lua_State *L)
 {
 	auto *battle = checkBattle(L);
@@ -2404,6 +2444,8 @@ const luaL_Reg BATTLE_METHODS[] = {
 	{ "getSize", battleGetSize },
 	{ "flashMessage", battleFlashMessage<&BattlescapeState::warningRaw> },
 	{ "flashLongMessage", battleFlashMessage<&BattlescapeState::warningLongRaw> },
+	{ "centerCamera", battleCenterCamera },
+	{ "centerOnUnit", battleCenterOnUnit },
 	{ "getTile", battleGetTile },
 	{ "getUnits", battleGetUnits },
 	{ "getItems", battleGetItems },

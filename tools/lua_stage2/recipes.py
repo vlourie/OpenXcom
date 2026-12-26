@@ -94,6 +94,9 @@ PATCH["reinforce"] = ("  if turn % 3 ~= 0 or called == turn then return end\n", 
 PROBES["bank"] = ("", "")
 PROBES["breach"] = ("", "")
 PROBES["tithe"] = ("", "")
+# сканер: зонд пишет, что ответила камера
+PROBES["scanner"] = ("", "")
+PATCH["scanner"] = ("      game.getBattle():centerOnUnit(unit)\n", "      say(\"scanner\", tostring(game.getBattle():centerOnUnit(unit)))\n")
 # неделя в проверке одни сутки: на этом сейве перехват останавливает часы раньше вторых; приход виден в журнале
 PATCH["tithe"] = ("  if days >= 7 then\n    geoscape_game:addFunds(50000)\n", '  say("tithe", days)\n  if days >= 1 then\n    say("tithe_paid", geoscape_game:getFunds())\n    geoscape_game:addFunds(50000)\n    say("tithe_now", geoscape_game:getFunds())\n')
 PATCH["bank"] = ("  local function show()\n", '  local function show()\n    say("bank", balance())\n')
@@ -334,6 +337,27 @@ def bank():
     check("bank: вернулись в бой", state(name)[0] == "BattlescapeState", state(name)[0])
     text = errors(name)
     check("bank: журнал ошибок Lua пуст", not text, text[:500])
+    call("stop", "--name", name, timeout=60)
+
+
+def scanner():
+    """Рецепт камеры: сканер, щелчок по первому врагу, камера наведена, на экране сразу карта."""
+    mods = HERE / "mods_pirates"
+    mods.mkdir(exist_ok=True)
+    for d in REAL.iterdir():
+        if d.is_dir() and not (mods / d.name).exists():
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(mods / d.name), str(d)], check=True, capture_output=True)
+    mod = make(mods, "scanner", "piratez")
+    name = "rcps"
+    a = ["start", "--name", name, "--exe", EXE, "--save", str(SAVE), "--mods-dir", str(mods), "--mods", mod + "=true", "--timeout", "200", "--set", "oxceLuaMods=true"]
+    print(name, call(*a).strip().splitlines()[-1][:120], flush=True)
+    run(name, "wait 800; key 111; wait 400; click 230,91; wait 400", 40)
+    check("scanner: экран открыт", state(name)[0] == "LuaScreenState", state(name)[0])
+    run(name, "click 200,93; wait 500", 40)
+    check("scanner: камера наведена", rows(name, "scanner") == [["true"]], str(rows(name, "scanner")))
+    check("scanner: на экране сразу карта", state(name)[0] == "BattlescapeState", state(name)[0])
+    text = errors(name)
+    check("scanner: журнал ошибок Lua пуст", not text, text[:500])
     call("stop", "--name", name, timeout=60)
 
 

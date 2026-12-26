@@ -17,6 +17,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "LuaScreenState.h"
+#include "PauseState.h"
 #include <algorithm>
 #include <cstdarg>
 #include "../Engine/Action.h"
@@ -463,6 +464,7 @@ void LuaScreenState::init()
 
 void LuaScreenState::call(int fn, const char *what, int widget, int value, const std::string *text)
 {
+	_camera = false;
 	if (auto *host = LuaHost::active())
 	{
 		host->callScreen(this, fn, what, false, widget, value, text);
@@ -475,6 +477,11 @@ void LuaScreenState::afterCall()
 	if (_closing)
 	{
 		close();
+		// the click showed a place of the map: the list of screens and the pause menu it came from would lie right over it
+		while (_camera && (dynamic_cast<LuaModsState*>(_game->getStates().back()) || dynamic_cast<PauseState*>(_game->getStates().back())))
+		{
+			_game->popState();
+		}
 	}
 	auto *host = LuaHost::active();
 	while (host)
@@ -485,6 +492,14 @@ void LuaScreenState::afterCall()
 			break;
 		}
 		_game->pushState(next);
+	}
+}
+
+void LuaScreenState::noteCamera()
+{
+	if (!_all.empty())
+	{
+		_all.back()->_camera = true;
 	}
 }
 

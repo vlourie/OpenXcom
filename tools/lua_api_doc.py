@@ -235,6 +235,10 @@ METHODS = {
                          "a message on the battle screen: a string id or plain text, up to three whole numbers for {0} {1} {2}. "
                          "Does nothing in returnFromMissionUnit"),
         "flashLongMessage": ("text, a, b, c", "то же, держится на экране дольше", "the same, stays on the screen longer"),
+        "centerCamera": ("x, y, z", "навести камеру на клетку, z — этаж; за границей карты ошибка. Возвращает true, а без экрана боя false. Только показ",
+                         "point the camera at a tile, z is the level; outside the map it is an error. Returns true, or false without a battle screen. Display only"),
+        "centerOnUnit": ("unit", "навести камеру на юнита, как красная кнопка врага. Возвращает true; если игрок его не видит или его нет на карте, камера стоит и ответ false. Только показ",
+                         "point the camera at a unit, as the red button of an enemy does. Returns true; when the player does not see it or it is off the map, the camera stays and the answer is false. Display only"),
         "getTile": ("x, y, z", "клетка карты; за границей nil", "a map tile; outside the map nil"),
         "getUnits": ("faction", "таблица живых юнитов боя, без оставшихся вне карты; faction необязателен, FACTION_*", "a table of the battle's living units, without those left off the map; faction is optional, FACTION_*"),
         "getItems": ("", "таблица предметов боя. В большом бою их тысячи: это дорого, см. лимиты", "a table of the battle's items. A big battle has thousands: this is costly, see the limits"),
@@ -1015,6 +1019,37 @@ RECIPES = [
              "    ui:close()\n"
              "  end }\n"
              "end, { menu = \"STR_MY_BANK\" })\n"},
+    {"id": "scanner", "ru": "Свой экран: сканер с переходом к врагу", "en": "A screen of your own: a scanner that shows the enemy",
+     "ru_text": "Список врагов, которых игрок сейчас видит. Щелчок по строке закрывает экран и наводит камеру на врага; список экранов модов и меню паузы, из которых экран открыли, закрываются тоже. Нужны <code>luaApi: 2</code> и <code>luaCaps: [screens]</code>. Юнитов из построения экрана в щелчке уже нет, поэтому список собирается заново: пока экран открыт, бой стоит, и порядок тот же. Врага, которого игрок не видит, <code>centerOnUnit</code> не покажет и вернёт <code>false</code>.",
+     "en_text": "A list of the enemies the player sees now. A click on a row closes the screen and points the camera at the enemy; the list of the mods' screens and the pause menu it was opened from close too. It takes <code>luaApi: 2</code> and <code>luaCaps: [screens]</code>. The units of the function that builds the screen are gone in the click, so the list is made again: while the screen is open the battle stands still and the order is the same. An enemy the player does not see is not shown by <code>centerOnUnit</code>, it returns <code>false</code>.",
+     "api": 2, "caps": "screens",
+     "rul": "extraStrings:\n  - type: en-US\n    strings:\n      STR_MY_SCANNER: \"Scanner\"\n      STR_MY_CLOSE: \"Close\"\n",
+     "code": "local function seen()\n"
+             "  local out, battle = {}, game.getBattle()\n"
+             "  for _, unit in ipairs(battle and battle:getUnits(game.FACTION_HOSTILE) or {}) do\n"
+             "    if unit:isVisible() then\n"
+             "      out[#out + 1] = unit\n"
+             "    end\n"
+             "  end\n"
+             "  return out\n"
+             "end\n\n"
+             "game.screen(\"scanner\", function(ui)\n"
+             "  ui:window{ x = 32, y = 20, w = 256, h = 160 }\n"
+             "  ui:text{ x = 40, y = 30, w = 240, h = 17, text = \"STR_MY_SCANNER\", big = true, align = \"center\" }\n"
+             "  local list = ui:list{ x = 46, y = 54, w = 210, h = 88, columns = { 150, 50 }, selectable = true, onClick = function(_, row)\n"
+             "    local unit = seen()[row]\n"
+             "    if unit then\n"
+             "      ui:close()\n"
+             "      game.getBattle():centerOnUnit(unit)\n"
+             "    end\n"
+             "  end }\n"
+             "  for _, unit in ipairs(seen()) do\n"
+             "    list:addRow(unit:getType(), unit:getHealth() .. \"/\" .. unit:getHealthMax())\n"
+             "  end\n"
+             "  ui:button{ x = 107, y = 152, w = 106, h = 18, text = \"STR_MY_CLOSE\", onClick = function()\n"
+             "    ui:close()\n"
+             "  end }\n"
+             "end, { menu = \"STR_MY_SCANNER\" })\n"},
     {"id": "tithe", "ru": "Деньги: десятина раз в неделю", "en": "Money: a tithe once a week",
      "ru_text": "Раз в семь суток кампании приносит 50 000. Нужны <code>luaApi: 2</code> и <code>luaCaps: [economy]</code>. Счётчик суток лежит в теге кампании: переменная Lua обнулилась бы после первого боя. Приход виден в отчёте месяца. Снимете мод: уже полученные деньги останутся.",
      "en_text": "Once in seven days the campaign earns 50,000. It takes <code>luaApi: 2</code> and <code>luaCaps: [economy]</code>. The day counter is in a campaign tag: a Lua variable would be reset after the first battle. The income shows in the month's report. Remove the mod: the money already received stays.",

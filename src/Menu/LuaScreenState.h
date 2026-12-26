@@ -101,6 +101,8 @@ public:
 	void setImage(int widget, const std::string &image);
 	/// Closes when the running call is over: Lua may not take the state from under its own call.
 	void askClose() { _closing = true; }
+	/// The running call of the screen on top moved the camera: the menus under the screen close with it.
+	static void noteCamera();
 
 	void init() override;
 	void handle(Action *action) override;
@@ -135,7 +137,7 @@ private:
 	unsigned long long _id;
 	size_t _rows = 0;
 	int _onKey = 0, _onClose = 0;
-	bool _building = true, _shown = false, _closing = false;
+	bool _building = true, _shown = false, _closing = false, _camera = false;
 };
 
 /**
