@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <functional>
 #include <initializer_list>
+#include <map>
 #include <memory>
 #include <string>
 #include <tuple>
@@ -88,14 +89,14 @@ public:
 		MANA_SOLDIER_RECOVERY_BONUS, STUN_SOLDIER_RECOVERY_BONUS,
 		DAMAGE_BONUS_BONUS, MELEE_BONUS_BONUS, ACCURACY_MULTIPLIER_BONUS, MELEE_MULTIPLIER_BONUS, THROW_MULTIPLIER_BONUS, CLOSE_QUARTERS_MULTIPLIER_BONUS,
 		// from here on only a mod of API_WITH_CAPS has these, for the rest they stay unknown events
-		NEW_HOUR, NEW_DAY, NEW_MONTH, BATTLE_START, BATTLE_END,
+		NEW_HOUR, NEW_DAY, NEW_MONTH, BATTLE_START, BATTLE_END, MISSION_END,
 		EVENT_COUNT
 	};
 
 	/// One argument of a handler; a null pointer reaches Lua as nil.
 	struct Arg
 	{
-		enum Kind { UNIT, ITEM, BATTLE, SKILL, SOLDIER, GEOSCAPE, COUNTRY, UFO, CRAFT, BONUS, TILE, RULE_ITEM, RULE_ARMOR, RULE_UFO, RULE_CRAFT, NERDS, INT } kind;
+		enum Kind { UNIT, ITEM, BATTLE, SKILL, SOLDIER, GEOSCAPE, COUNTRY, UFO, CRAFT, BONUS, TILE, RULE_ITEM, RULE_ARMOR, RULE_UFO, RULE_CRAFT, NERDS, INT, FLAG } kind;
 		void *object;
 		int value;
 
@@ -117,6 +118,13 @@ public:
 		Arg(const RuleCraft *o) : kind(RULE_CRAFT), object(const_cast<RuleCraft*>(o)), value(0) { }
 		Arg(StatsForNerdsState *o) : kind(NERDS), object(o), value(0) { }
 		Arg(int v) : kind(INT), object(nullptr), value(v) { }
+		/// True or false, not 1 or 0: a 0 is true in Lua. Not a constructor, any pointer would fit it.
+		static Arg flag(bool v)
+		{
+			Arg arg(v ? 1 : 0);
+			arg.kind = FLAG;
+			return arg;
+		}
 	};
 
 	/// Loads the Lua of the active mods; null when there is nothing to run.
@@ -168,6 +176,36 @@ public:
 	std::string queueSetFaction(const LuaSandbox *sandbox, const SavedBattleGame *battle, BattleUnit *unit, int faction, int turns, int done);
 	/// The same for a change of a tile: the tile's x, y, z; `part`, `id` of the set and `set` as Tile::setMapData has them, `value` of fire and smoke.
 	std::string queueMapOp(const LuaSandbox *sandbox, const SavedBattleGame *battle, const char *method, MapOp mapOp, int x, int y, int z, int part, int id, int set, int value, int done);
+	/// The player's button "End turn", later: pressed when nothing moves in the battle. Asked twice, it is one press.
+	std::string queueEndTurn(const LuaSandbox *sandbox, const SavedBattleGame *battle);
+	/// Is that button to be pressed? The battle asks in its idle moment, after the queue and the screens.
+	bool wantsEndTurn() const { return _endTurn; }
+	void forgetEndTurn() { _endTurn = false; }
+	/// What a mod keeps for itself outside the saves: game.getSetting and game.setSetting.
+	struct Setting
+	{
+		enum Kind { FLAG, WHOLE, REAL, TEXT } kind = FLAG;
+		bool flag = false;
+		long long whole = 0;
+		double real = 0;
+		std::string text;
+		bool operator==(const Setting &other) const
+		{
+			return kind == other.kind && flag == other.flag && whole == other.whole && real == other.real && text == other.text;
+		}
+	};
+	/// Null when the mod has no such setting.
+	const Setting *getSetting(const LuaSandbox *sandbox, const std::string &name);
+	/// `value` null: forget it. An error text, or empty. The file is written later, by flushSettings().
+	std::string setSetting(const LuaSandbox *sandbox, const std::string &name, const Setting *value);
+	/// Writes the files of the mods whose settings changed.
+	void flushSettings()
+	{
+		if (_settingsChanged)
+		{
+			flushSettingsNow();
+		}
+	}
 	/// The game's or a mod's picture by its name, null when there is none.
 	const Surface *findPicture(const std::string &name) const;
 	/// Does the mod declare this in luaCaps?
@@ -176,6 +214,7 @@ public:
 	/// `all`: new units too, at once; else one a moment, a unit is a step of the frame.
 	void runQueue(SavedBattleGame *battle, bool all = false)
 	{
+		flushSettings();
 		if (!_queue.empty())
 		{
 			runQueueNow(battle, all);
@@ -184,6 +223,7 @@ public:
 	/// The same outside a battle: the geoscape's think, a click on a screen, before a save.
 	void runQueue(SavedGame *save)
 	{
+		flushSettings();
 		if (!_queue.empty())
 		{
 			runGeoscapeQueueNow(save);
@@ -258,6 +298,13 @@ private:
 		/// A change of the tile at x, y, z instead of an item.
 		MapOp mapOp = MAP_NONE;
 		int part = 0, mapId = -1, mapSet = -1, mapValue = 0;
+		/// The end of the player's turn instead of an item.
+		bool endTurn = false;
+	};
+	struct Settings
+	{
+		bool changed = false;
+		std::map<std::string, Setting> values;
 	};
 
 	void fireOutputs(Event event, std::initializer_list<Arg> args, int *out);
@@ -272,6 +319,8 @@ private:
 	void showNotice(SavedBattleGame *battle);
 	void noteError(size_t entry, const std::string &event, const std::string &text);
 	void writeJournal(const std::string &id, const std::string &event, const std::string &text);
+	Settings *settingsOf(const LuaSandbox *sandbox);
+	void flushSettingsNow();
 
 	static LuaHost *_active;
 
@@ -285,6 +334,11 @@ private:
 	bool _handled[EVENT_COUNT] = { };
 	/// A handler of a hit without { keepAiPrediction = true }.
 	bool _damageHandlers = false;
+	/// See wantsEndTurn().
+	bool _endTurn = false;
+	/// By the mod's id, read at the first use. Not the save's: nothing here is put aside or read again with it.
+	std::map<std::string, Settings> _settings;
+	bool _settingsChanged = false;
 	struct Parked
 	{
 		bool on = false;
@@ -295,6 +349,7 @@ private:
 		bool menuScreens = false;
 		bool handled[EVENT_COUNT] = { };
 		bool damageHandlers = false;
+		bool endTurn = false;
 	};
 	Parked _parked;
 	std::string _notice, _journal;

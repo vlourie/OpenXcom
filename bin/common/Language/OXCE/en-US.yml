@@ -390,6 +390,7 @@ en-US:
   STR_HD_RESEARCH_ETA_NONE: "Time left: no scientists"
   STR_HD_RESEARCH_ETA_EXPECTED: "Expected ~{0}"
   STR_HD_RESEARCH_ETA_SHORT: "({0}d)"
+  STR_HD_RESEARCH_INSIGHT: "{0} (Insight)"
   STR_HD_FUNDS_TOGGLE: "Click on the funds: money or rating"
   STR_HD_FUNDS_TOGGLE_DESC: "For 'Show Funds' (Options, Geoscape). A click on the funds line of the geoscape side panel shows the current rating - the one the monthly report sums up - instead of the money, and the next click brings the money back. The choice is kept until the game is closed. Display only: the rating and the money are counted as always. Off = as it was: a click on the funds does nothing."
   STR_HD_CRAFT_WEAPON_TOGGLE: "Equipment icons: red when off, click to switch"

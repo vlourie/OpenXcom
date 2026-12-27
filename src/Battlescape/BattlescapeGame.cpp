@@ -280,6 +280,22 @@ int BattlescapeGame::think()
 			{
 				_parentState->popup(screen);
 			}
+			else if (lua->wantsEndTurn())
+			{
+				// the player's button (BattlescapeState::btnEndTurnClick) is dead until the panicking ones are over, so is this;
+				// not the button itself: it is a decision of the player, which lets a refused stage be tried for ever
+				if (_save->getSide() != FACTION_PLAYER)
+				{
+					lua->forgetEndTurn();
+				}
+				else if (_playerPanicHandled)
+				{
+					lua->forgetEndTurn();
+					_parentState->getMap()->getCamera()->stopKeyScrolling();
+					requestEndTurn(false);
+					return ret;
+				}
+			}
 		}
 		if (_save->getUnitsFalling())
 		{

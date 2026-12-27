@@ -54,6 +54,10 @@ ResearchInfoState::ResearchInfoState(Base *base, RuleResearch *rule) : _base(bas
 		randomizedCost = std::max(1, randomizedCost);
 	}
 	_project = new ResearchProject(rule, randomizedCost);
+	if (const int insight = _game->getSavedGame()->getInsight(rule->getName()))
+	{
+		_project->useInsight(insight);
+	}
 
 	buildUi();
 }
@@ -139,6 +143,16 @@ void ResearchInfoState::buildUi()
 	_txtTitle->setBig();
 
 	_txtTitle->setText(_rule ? tr(_rule->getName()) : tr(_project->getRules()->getName()));
+	if (_project->getInsight())
+	{
+		_txtTitle->setText(tr("STR_HD_RESEARCH_INSIGHT").arg(tr(_project->getRules()->getName())));
+		if (_txtTitle->getTextWidth() > _txtTitle->getWidth())
+		{
+			// two small lines take the place of the big one
+			_txtTitle->setSmall();
+			_txtTitle->setWordWrap(true);
+		}
+	}
 
 	_txtAllocatedScientist->setBig();
 
@@ -310,13 +324,15 @@ bool ResearchInfoState::etaDays(const ResearchProject *project, long long &fromD
 	{
 		return false;
 	}
-	const long long lowCost = std::max(1LL, cost * 50 / 100);
-	const long long highCost = std::max(lowCost, cost * 150 / 100);
+	// an insight is known to the player: the bounds are lower by the same step as the cost (ResearchProject::useInsight)
+	const long long part = 100 - project->getInsight();
+	const long long lowCost = std::max(1LL, cost * 50 / 100 * part / 100);
+	const long long highCost = std::max(lowCost, cost * 150 / 100 * part / 100);
 	const long long lowGoal = std::max(lowCost, spent + 1);
 	const long long highGoal = std::max(highCost, spent + 1);
 	fromDays = (lowGoal - spent + assigned - 1) / assigned;
 	toDays = (highGoal - spent + assigned - 1) / assigned;
-	const long long midGoal = std::max(cost, spent + 1);
+	const long long midGoal = std::max(cost * part / 100, spent + 1);
 	expectedDays = std::min(toDays, std::max(fromDays, (midGoal - spent + assigned - 1) / assigned));
 	return true;
 }

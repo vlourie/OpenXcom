@@ -147,6 +147,7 @@ private:
 	std::map<std::string, int> _ufopediaRuleStatus;
 	std::map<std::string, int> _manufactureRuleStatus;
 	std::map<std::string, int> _researchRuleStatus;
+	std::map<std::string, int> _insights;
 	std::map<std::string, int> _monthlyPurchaseLimitLog;
 	std::map<std::string, std::vector<std::string>> _luaTouched;
 	std::map<std::string, bool> _hiddenPurchaseItemsMap;
@@ -352,6 +353,9 @@ public:
 	const std::map<std::string, int> &getResearchRuleStatusRaw() const { return _researchRuleStatus; }
 	/// Gets the status of a research rule.
 	int getResearchRuleStatus(const std::string &researchRule) const;
+	/// The insight a Lua mod gave to a research topic: how many percent less it costs once started, 0 without one.
+	int getInsight(const std::string &research) const;
+	void setInsight(const std::string &research, int percent);
 	/// Is the research permanently disabled?
 	bool isResearchRuleStatusDisabled(const std::string &researchRule) const;
 	/// Gets if a research still has undiscovered non-disabled "getOneFree".

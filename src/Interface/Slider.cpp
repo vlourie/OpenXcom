@@ -83,7 +83,8 @@ void Slider::setX(int x)
 
 	_minX = _frame->getX();
 	_maxX = _frame->getX() + _frame->getWidth() - _button->getWidth();
-	setValue(_pos);
+	// the value, not _pos: that is a share from 0 to 1, a slider moved after its value was set fell to the minimum
+	setValue(_value);
 }
 
 /**

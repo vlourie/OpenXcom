@@ -17,6 +17,8 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "ResearchProject.h"
+#include <algorithm>
+#include "../Engine/Logger.h"
 #include "../Mod/RuleResearch.h"
 
 namespace OpenXcom
@@ -107,6 +109,15 @@ void ResearchProject::setCost(int f)
 	_cost = f;
 }
 
+void ResearchProject::useInsight(int percent)
+{
+	_insight = percent;
+	if (_cost > 0)
+	{
+		_cost = std::max(1, (int)((long long)_cost * (100 - percent) / 100));
+	}
+}
+
 /**
  * Loads the research project from a YAML file.
  * @param node YAML node.
@@ -116,6 +127,15 @@ void ResearchProject::load(const YAML::YamlNodeReader& reader)
 	setAssigned(reader["assigned"].readVal(getAssigned()));
 	setSpent(reader["spent"].readVal(getSpent()));
 	setCost(reader["cost"].readVal(getCost()));
+	try
+	{
+		_insight = std::clamp(reader["insight"].readVal(0), 0, 90);
+	}
+	catch (const YAML::Exception &e)
+	{
+		// only the mark by the name and the forecast of the term, the cost is above
+		Log(LOG_WARNING) << "insight of " << getRules()->getName() << ": " << e.what();
+	}
 }
 
 /**
@@ -129,6 +149,8 @@ void ResearchProject::save(YAML::YamlNodeWriter writer) const
 	writer.write("assigned", getAssigned());
 	writer.write("spent", getSpent());
 	writer.write("cost", getCost());
+	if (_insight)
+		writer.write("insight", _insight);
 }
 
 /**

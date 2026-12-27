@@ -18,15 +18,20 @@
  */
 #include "LuaHost.h"
 #include <algorithm>
+#include <cctype>
 #include <climits>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <functional>
 #include <istream>
 #include <iterator>
+#include <locale>
 #include <map>
 #include <set>
+#include <sstream>
 #include <string>
 #include <thread>
 #include "Armor.h"
@@ -59,6 +64,7 @@
 #include "../Engine/Script.h"
 #include "../Engine/Surface.h"
 #include "../Engine/Unicode.h"
+#include "../Engine/Yaml.h"
 #include "../Interface/Text.h"
 #include "../Menu/LuaScreenState.h"
 #include "../Savegame/Base.h"
@@ -127,6 +133,9 @@ const unsigned long long ECONOMY_TICKS = 1000;
 const size_t SCREENS_PER_MOD = 64, UI_TEXT_MAX = 2000;
 const size_t GLOW_ONE_BY_ONE = 4;
 const size_t MESSAGE_MAX = 200, JOURNAL_MAX = 256 * 1024;
+/// game.setSetting: names and bytes of names and values in one mod.
+const size_t SETTINGS_MAX = 64, SETTING_NAME_MAX = 64, SETTINGS_BYTES_MAX = 4096;
+const int INSIGHT_MAX = 90;
 
 /// Handlers and their output values, the names of the Y-script. A value in `readOnly` is shown, not taken back.
 /// `onlyReads`: the Y-script gets the arguments as const, so what it may not change Lua may not either.
@@ -206,6 +215,7 @@ const EventInfo EVENTS[LuaHost::EVENT_COUNT] = {
 	{ "newMonth", { }, { } },
 	{ "battleStart", { }, { }, true },
 	{ "battleEnd", { }, { }, true },
+	{ "missionEnd", { }, { } },
 };
 
 /// Set before main() runs. Not the thread that makes the host: the mods load in a thread of their own (StartState).
@@ -222,6 +232,49 @@ bool g_screenReads = false;
 bool g_mayEconomy = false;
 /// The running handler is battleStart: it only reads, and what it queues runs later, in the battle's own moment.
 bool g_battleStart = false;
+/// The running handler is missionEnd: the debriefing has taken the battle apart, no mod reaches it any more.
+bool g_missionEnd = false;
+
+bool isSettingName(const std::string &name)
+{
+	return !name.empty() && name.size() <= SETTING_NAME_MAX
+		&& name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.") == std::string::npos;
+}
+
+bool isSettingText(const std::string &text)
+{
+	return Unicode::isValidUTF8(text) && std::none_of(text.begin(), text.end(), [](unsigned char c) { return c < 32 || c == 127; });
+}
+
+size_t settingSize(const std::string &name, const LuaHost::Setting &value)
+{
+	return name.size() + (value.kind == LuaHost::Setting::TEXT ? value.text.size() : value.kind == LuaHost::Setting::FLAG ? 1 : 8);
+}
+
+/// The mod chooses no path: a folder of the game's own and the mod's id with every other byte as %XX.
+std::string settingsFolder()
+{
+	return Options::getUserFolder() + "lua_settings";
+}
+
+std::string settingsPath(const std::string &id)
+{
+	std::string name = "mod-";
+	for (const unsigned char c : id)
+	{
+		if (c < 128 && (std::isalnum(c) || c == '_' || c == '-' || c == ' '))
+		{
+			name += (char)c;
+		}
+		else
+		{
+			char hex[4];
+			snprintf(hex, sizeof(hex), "%%%02X", c);
+			name += hex;
+		}
+	}
+	return settingsFolder() + "/" + name + ".yml";
+}
 
 void checkWritable(lua_State *L)
 {
@@ -1544,6 +1597,21 @@ int finishQueued(lua_State *L, int done, const std::string &error)
 	return 0;
 }
 
+/// battle:endTurn(): the button "End turn", pressed later. False when it is not the player's turn, nothing happens then.
+int battleEndTurn(lua_State *L)
+{
+	const auto *battle = checkSpawn(L, "endTurn");
+	const bool own = checkBattle(L)->getSide() == FACTION_PLAYER;
+	if (own)
+	{
+		auto *sandbox = LuaSandbox::from(L);
+		sandbox->charge(L, SPAWN_TICKS);
+		finishQueued(L, 0, LuaHost::active()->queueEndTurn(sandbox, battle));
+	}
+	lua_pushboolean(L, own);
+	return 1;
+}
+
 /// battle:spawnItem(type, x, y, z[, done]): done(item) runs later, when the item is on the map.
 int battleSpawnItem(lua_State *L)
 {
@@ -2386,7 +2454,11 @@ int gameScreen(lua_State *L)
 int gameOpenScreen(lua_State *L)
 {
 	checkWritable(L);
-	checkMayQueue(L);
+	// after missionEnd it waits for the globe: the debriefing and its windows close first
+	if (!g_missionEnd)
+	{
+		checkMayQueue(L);
+	}
 	auto *host = LuaHost::active();
 	auto *sandbox = LuaSandbox::from(L);
 	if (!host || !host->hasCap(sandbox, LuaHost::CAP_SCREENS))
@@ -2405,9 +2477,88 @@ int gameOpenScreen(lua_State *L)
 	return 0;
 }
 
+const char *checkSettingName(lua_State *L)
+{
+	size_t size = 0;
+	const char *name = luaL_checklstring(L, 1, &size);
+	luaL_argcheck(L, isSettingName(std::string(name, size)), 1, "a name is 1 to 64 letters, digits, '_', '-' or '.'");
+	return name;
+}
+
+/// game.getSetting(name[, default]): what game.setSetting() kept, in main.lua too.
+int gameGetSetting(lua_State *L)
+{
+	const char *name = checkSettingName(L);
+	auto *host = LuaHost::active();
+	const auto *value = host ? host->getSetting(LuaSandbox::from(L), name) : nullptr;
+	if (!value)
+	{
+		lua_settop(L, 2);
+		return 1;
+	}
+	switch (value->kind)
+	{
+	case LuaHost::Setting::FLAG: lua_pushboolean(L, value->flag); break;
+	case LuaHost::Setting::WHOLE: lua_pushinteger(L, value->whole); break;
+	case LuaHost::Setting::REAL: lua_pushnumber(L, value->real); break;
+	case LuaHost::Setting::TEXT: lua_pushlstring(L, value->text.data(), value->text.size()); break;
+	}
+	return 1;
+}
+
+/// game.setSetting(name, value | nil): a flag, a number or a line of text, kept outside the saves.
+/// It changes nothing of the game, so a screen's onClose and the handlers that only read have it too.
+int gameSetSetting(lua_State *L)
+{
+	auto *sandbox = LuaSandbox::from(L);
+	if (sandbox->isLoading() || (g_pure && !g_screenReads))
+	{
+		return luaL_error(L, "game.setSetting works in handlers and screens, not in main.lua itself and not in the formulas");
+	}
+	const char *name = checkSettingName(L);
+	LuaHost::Setting value;
+	switch (lua_type(L, 2))
+	{
+	case LUA_TNIL:
+		break;
+	case LUA_TBOOLEAN:
+		value.flag = lua_toboolean(L, 2);
+		break;
+	case LUA_TNUMBER:
+		if (lua_isinteger(L, 2))
+		{
+			value.kind = LuaHost::Setting::WHOLE;
+			value.whole = lua_tointeger(L, 2);
+		}
+		else
+		{
+			value.kind = LuaHost::Setting::REAL;
+			value.real = lua_tonumber(L, 2);
+			luaL_argcheck(L, std::isfinite(value.real), 2, "not a finite number");
+		}
+		break;
+	case LUA_TSTRING:
+	{
+		size_t size = 0;
+		const char *text = lua_tolstring(L, 2, &size);
+		luaL_argcheck(L, size <= SETTINGS_BYTES_MAX, 2, "too long");
+		luaL_argcheck(L, isSettingText(std::string(text, size)), 2, "one line of UTF-8 text without control characters");
+		value.kind = LuaHost::Setting::TEXT;
+		value.text.assign(text, size);
+		break;
+	}
+	default:
+		return luaL_argerror(L, 2, "true, false, a number, a text or nil");
+	}
+	sandbox->charge(L, SPAWN_TICKS);
+	auto *host = LuaHost::active();
+	const std::string error = host ? host->setSetting(sandbox, name, lua_isnil(L, 2) ? nullptr : &value) : std::string();
+	return error.empty() ? 0 : luaL_error(L, "%s", error.c_str());
+}
+
 int gameGetBattle(lua_State *L)
 {
-	auto *saved = LuaScreenState::savedGame();
+	auto *saved = g_missionEnd ? nullptr : LuaScreenState::savedGame();
 	pushOrNil(L, TYPE_BATTLE, saved ? saved->getSavedBattle() : nullptr);
 	return 1;
 }
@@ -2432,6 +2583,8 @@ int gameGetBases(lua_State *L)
 const luaL_Reg API2_GAME_REGS[] = {
 	{ "screen", gameScreen },
 	{ "openScreen", gameOpenScreen },
+	{ "getSetting", gameGetSetting },
+	{ "setSetting", gameSetSetting },
 	{ "getBattle", gameGetBattle },
 	{ "getGeoscape", gameGetGeoscape },
 	{ "getBases", gameGetBases },
@@ -2443,6 +2596,7 @@ const luaL_Reg API2_BATTLE_REGS[] = {
 	{ "spawnItem", battleSpawnItem },
 	{ "removeItem", battleRemoveItem },
 	{ "spawnUnit", battleSpawnUnit },
+	{ "endTurn", battleEndTurn },
 	{ "getMapSets", battleGetMapSets },
 	{ nullptr, nullptr }
 };
@@ -2676,10 +2830,55 @@ int geoscapeAddFunds(lua_State *L)
 	return 0;
 }
 
+const RuleResearch *checkResearchRule(lua_State *L, int index)
+{
+	const char *type = luaL_checkstring(L, index);
+	const RuleResearch *rule = gameMod(L)->getResearch(type);
+	if (!rule)
+	{
+		luaL_error(L, "no research '%s' in the rules", type);
+	}
+	return rule;
+}
+
+/// geoscape:getInsight(type): the percent, 0 without one.
+int geoscapeGetInsight(lua_State *L)
+{
+	lua_pushinteger(L, self<SavedGame>(L)->getInsight(checkResearchRule(L, 2)->getName()));
+	return 1;
+}
+
+/// geoscape:setInsight(type, percent): the topic started from now on costs that much less, 0 takes it back.
+/// Not checkEconomy: no money and no stores, a prize of missionEnd is given while the battle is still in the save.
+int geoscapeSetInsight(lua_State *L)
+{
+	auto *saved = self<SavedGame>(L);
+	checkWritable(L);
+	auto *host = LuaHost::active();
+	auto *sandbox = LuaSandbox::from(L);
+	if (!host || !host->hasCap(sandbox, LuaHost::CAP_ECONOMY))
+	{
+		return luaL_error(L, "setInsight needs 'economy' in luaCaps of metadata.yml");
+	}
+	const std::string type = checkResearchRule(L, 2)->getName();
+	const int percent = checkInt(L, 3);
+	luaL_argcheck(L, percent >= 0 && percent <= INSIGHT_MAX, 3, "must be from 0 to 90");
+	sandbox->charge(L, ECONOMY_TICKS);
+	const int before = saved->getInsight(type);
+	if (percent != before)
+	{
+		saved->setInsight(type, percent);
+		host->noteEconomy([=]() { saved->setInsight(type, before); });
+	}
+	return 0;
+}
+
 /// On top of the table the mod's page is built from, like API2_BATTLE_REGS: a mod of API 1 does not have them.
 const luaL_Reg API2_GEOSCAPE_REGS[] = {
 	{ "getFunds", geoscapeGetFunds },
 	{ "addFunds", geoscapeAddFunds },
+	{ "getInsight", geoscapeGetInsight },
+	{ "setInsight", geoscapeSetInsight },
 	{ nullptr, nullptr }
 };
 
@@ -2848,6 +3047,34 @@ int baseGetResearch(lua_State *L)
 	return 1;
 }
 
+/// base:getAvailableResearch(): the names on the base's list of new projects, without those the player has hidden.
+int baseGetAvailableResearch(lua_State *L)
+{
+	auto *sandbox = LuaSandbox::from(L);
+	const auto *mod = gameMod(L);
+	const auto *saved = LuaScreenState::savedGame();
+	// the engine goes over every topic of the rules
+	sandbox->charge(L, LIST_TICKS * mod->getResearchMap().size());
+	std::vector<RuleResearch*> topics;
+	if (saved)
+	{
+		saved->getAvailableResearchProjects(topics, mod, self<Base>(L));
+	}
+	lua_newtable(L);
+	lua_Integer count = 0;
+	for (const auto *rule : topics)
+	{
+		// as NewResearchListState::fillProjectList
+		if (rule->getRequirements().empty() && saved->getResearchRuleStatus(rule->getName()) != RuleResearch::RESEARCH_STATUS_HIDDEN)
+		{
+			sandbox->charge(L, LIST_TICKS);
+			lua_pushstring(L, rule->getName().c_str());
+			lua_rawseti(L, -2, ++count);
+		}
+	}
+	return 1;
+}
+
 /// base:addResearch(type, n): returns how much was added. The last day is left to the scientists: a finished project does not
 /// stay on the list, Base::removeResearch would treat one the player cancels as done and keep its prisoner.
 int baseAddResearch(lua_State *L)
@@ -2892,6 +3119,7 @@ const luaL_Reg BASE_METHODS[] = {
 	{ "getSoldiers", baseGetSoldiers },
 	{ "getResearch", baseGetResearch },
 	{ "addResearch", baseAddResearch },
+	{ "getAvailableResearch", baseGetAvailableResearch },
 	{ nullptr, nullptr }
 };
 
@@ -3810,6 +4038,7 @@ int pushArgs(lua_State *L, void *data)
 		case LuaHost::Arg::RULE_CRAFT: pushOrNil(L, TYPE_RULE_CRAFT, arg.object); break;
 		case LuaHost::Arg::NERDS: pushOrNil(L, TYPE_NERDS, arg.object); break;
 		case LuaHost::Arg::INT: lua_pushinteger(L, arg.value); break;
+		case LuaHost::Arg::FLAG: lua_pushboolean(L, arg.value); break;
 		}
 	}
 	if (!fire->out)
@@ -3872,6 +4101,7 @@ LuaHost *LuaHost::_active = nullptr;
 
 LuaHost::~LuaHost()
 {
+	flushSettings();
 	if (_active == this)
 	{
 		_active = nullptr;
@@ -3957,6 +4187,7 @@ void LuaHost::resetTurnBudgets()
 std::string LuaHost::reload()
 {
 	int loaded = 0, failed = 0;
+	flushSettings();
 	dropQueue();
 	_menuScreens = false;
 	std::fill(std::begin(_handled), std::end(_handled), false);
@@ -4064,6 +4295,8 @@ void LuaHost::park()
 	_parked.menuScreens = _menuScreens;
 	std::copy(std::begin(_handled), std::end(_handled), std::begin(_parked.handled));
 	_parked.damageHandlers = _damageHandlers;
+	_parked.endTurn = _endTurn;
+	_endTurn = false;
 	_parked.on = true;
 }
 
@@ -4083,6 +4316,7 @@ void LuaHost::unpark(bool restore)
 		_menuScreens = _parked.menuScreens;
 		std::copy(std::begin(_parked.handled), std::end(_parked.handled), std::begin(_handled));
 		_damageHandlers = _parked.damageHandlers;
+		_endTurn = _parked.endTurn;
 	}
 	else if (!_parked.queue.empty())
 	{
@@ -4101,6 +4335,191 @@ void LuaHost::writeJournal(const std::string &id, const std::string &event, cons
 		_journal = "the log was full, older errors are dropped\n\n" + (from == std::string::npos ? std::string() : _journal.substr(from + 2));
 	}
 	CrossPlatform::writeFile(Options::getUserFolder() + "lua_errors.log", _journal);
+}
+
+LuaHost::Settings *LuaHost::settingsOf(const LuaSandbox *sandbox)
+{
+	for (const auto &entry : _entries)
+	{
+		if (entry.sandbox.get() != sandbox)
+		{
+			continue;
+		}
+		const auto known = _settings.find(entry.id);
+		if (known != _settings.end())
+		{
+			return &known->second;
+		}
+		auto &settings = _settings[entry.id];
+		const std::string path = settingsPath(entry.id);
+		if (!CrossPlatform::fileExists(path))
+		{
+			return &settings;
+		}
+		// a file a player may have edited: what does not fit is left out, a broken one is no settings
+		try
+		{
+			YAML::YamlRootNodeReader reader(path);
+			size_t bytes = 0;
+			const auto take = [&](const std::string &name, const Setting &value)
+			{
+				bytes += settingSize(name, value);
+				if (isSettingName(name) && settings.values.size() < SETTINGS_MAX && bytes <= SETTINGS_BYTES_MAX)
+				{
+					settings.values[name] = value;
+				}
+			};
+			for (const auto &child : reader["flags"].children())
+			{
+				Setting value;
+				value.flag = child.readVal<bool>();
+				take(std::string(child.key()), value);
+			}
+			for (const auto &child : reader["numbers"].children())
+			{
+				const auto text = child.readVal<std::string>();
+				Setting value;
+				std::istringstream whole(text), real(text);
+				whole.imbue(std::locale::classic());
+				real.imbue(std::locale::classic());
+				if (text.find_first_not_of("-0123456789") == std::string::npos && whole >> value.whole)
+				{
+					value.kind = Setting::WHOLE;
+					take(std::string(child.key()), value);
+				}
+				else if (value.whole = 0, real >> value.real && std::isfinite(value.real))
+				{
+					value.kind = Setting::REAL;
+					take(std::string(child.key()), value);
+				}
+			}
+			for (const auto &child : reader["texts"].children())
+			{
+				Setting value;
+				value.kind = Setting::TEXT;
+				value.text = child.readVal<std::string>();
+				if (isSettingText(value.text))
+				{
+					take(std::string(child.key()), value);
+				}
+			}
+		}
+		catch (const std::exception &e)
+		{
+			settings.values.clear();
+			writeJournal(entry.id, "settings", std::string("the file is broken, the mod starts without settings: ") + e.what());
+		}
+		return &settings;
+	}
+	return nullptr;
+}
+
+const LuaHost::Setting *LuaHost::getSetting(const LuaSandbox *sandbox, const std::string &name)
+{
+	const auto *settings = settingsOf(sandbox);
+	if (!settings)
+	{
+		return nullptr;
+	}
+	const auto found = settings->values.find(name);
+	return found == settings->values.end() ? nullptr : &found->second;
+}
+
+std::string LuaHost::setSetting(const LuaSandbox *sandbox, const std::string &name, const Setting *value)
+{
+	auto *settings = settingsOf(sandbox);
+	if (!settings)
+	{
+		return "game.setSetting: not a running mod";
+	}
+	const auto found = settings->values.find(name);
+	if (value ? found != settings->values.end() && found->second == *value : found == settings->values.end())
+	{
+		return std::string();
+	}
+	if (value)
+	{
+		if (found == settings->values.end() && settings->values.size() >= SETTINGS_MAX)
+		{
+			return "game.setSetting: more than " + std::to_string(SETTINGS_MAX) + " settings in one mod";
+		}
+		size_t bytes = settingSize(name, *value);
+		for (const auto &pair : settings->values)
+		{
+			bytes += pair.first == name ? 0 : settingSize(pair.first, pair.second);
+		}
+		if (bytes > SETTINGS_BYTES_MAX)
+		{
+			return "game.setSetting: the mod's settings are over " + std::to_string(SETTINGS_BYTES_MAX) + " bytes";
+		}
+		settings->values[name] = *value;
+	}
+	else
+	{
+		settings->values.erase(found);
+	}
+	settings->changed = true;
+	_settingsChanged = true;
+	return std::string();
+}
+
+void LuaHost::flushSettingsNow()
+{
+	_settingsChanged = false;
+	for (auto &pair : _settings)
+	{
+		auto &settings = pair.second;
+		if (!settings.changed)
+		{
+			continue;
+		}
+		settings.changed = false;
+		YAML::YamlRootNodeWriter writer;
+		writer.setAsMap();
+		writer.write("mod", pair.first).setAsQuotedAndEscaped();
+		const auto section = [&](const char *title, std::initializer_list<Setting::Kind> kinds, const std::function<void(YAML::YamlNodeWriter&, const std::string&, const Setting&)> &put)
+		{
+			auto node = writer[ryml::to_csubstr(title)];
+			node.setAsMap();
+			for (const auto &value : settings.values)
+			{
+				if (std::find(kinds.begin(), kinds.end(), value.second.kind) != kinds.end())
+				{
+					put(node, value.first, value.second);
+				}
+			}
+		};
+		section("flags", { Setting::FLAG }, [](YAML::YamlNodeWriter &node, const std::string &name, const Setting &value)
+		{
+			node.write(node.saveString(name), value.flag);
+		});
+		section("numbers", { Setting::WHOLE, Setting::REAL }, [](YAML::YamlNodeWriter &node, const std::string &name, const Setting &value)
+		{
+			std::ostringstream text;
+			text.imbue(std::locale::classic());
+			text.precision(17);
+			if (value.kind == Setting::WHOLE)
+			{
+				text << value.whole;
+			}
+			else
+			{
+				text << value.real;
+			}
+			// 5.0 comes back as a fraction, not as a whole number: Lua tells them apart
+			const bool looksWhole = value.kind == Setting::REAL && text.str().find_first_not_of("-0123456789") == std::string::npos;
+			node.write(node.saveString(name), text.str() + (looksWhole ? ".0" : ""));
+		});
+		section("texts", { Setting::TEXT }, [](YAML::YamlNodeWriter &node, const std::string &name, const Setting &value)
+		{
+			node.write(node.saveString(name), value.text).setAsQuotedAndEscaped();
+		});
+		if ((!CrossPlatform::folderExists(settingsFolder()) && !CrossPlatform::createFolder(settingsFolder()))
+			|| !CrossPlatform::writeFile(settingsPath(pair.first), writer.emit().yaml))
+		{
+			writeJournal(pair.first, "settings", "cannot write " + settingsPath(pair.first));
+		}
+	}
 }
 
 void LuaHost::noteError(size_t entry, const std::string &event, const std::string &text)
@@ -4126,9 +4545,10 @@ void LuaHost::fireOutputs(Event event, std::initializer_list<Arg> args, int *out
 	{
 		FireData data{ &EVENTS[event], args.begin(), args.size(), out };
 		// a method of a handler can reach a formula, and with it another mod's handler: the outer one goes on after it
-		const bool noScreen = g_noScreen, onlyReads = g_onlyReads, pure = g_pure, mayEconomy = g_mayEconomy, battleStart = g_battleStart;
+		const bool noScreen = g_noScreen, onlyReads = g_onlyReads, pure = g_pure, mayEconomy = g_mayEconomy, battleStart = g_battleStart, missionEnd = g_missionEnd;
 		g_battleStart = event == BATTLE_START;
-		g_noScreen = event == RETURN_FROM_MISSION_UNIT || event == BATTLE_END;
+		g_missionEnd = event == MISSION_END;
+		g_noScreen = event == RETURN_FROM_MISSION_UNIT || event == BATTLE_END || event == MISSION_END;
 		g_mayEconomy = event == NEW_HOUR || event == NEW_DAY || event == NEW_MONTH;
 		g_onlyReads = EVENTS[event].onlyReads;
 		g_pure = EVENTS[event].pure;
@@ -4163,6 +4583,12 @@ void LuaHost::fireOutputs(Event event, std::initializer_list<Arg> args, int *out
 		g_pure = pure;
 		g_mayEconomy = mayEconomy;
 		g_battleStart = battleStart;
+		g_missionEnd = missionEnd;
+		if (event == BATTLE_END || event == MISSION_END)
+		{
+			// the player may leave the game from the debriefing
+			flushSettings();
+		}
 	}
 	if (!_notice.empty() && event != RETURN_FROM_MISSION_UNIT && event != BATTLE_END)
 	{
@@ -4279,6 +4705,20 @@ std::string LuaHost::queueSetFaction(const LuaSandbox *sandbox, const SavedBattl
 	return queueBattleOp(sandbox, battle, op, "setFaction");
 }
 
+std::string LuaHost::queueEndTurn(const LuaSandbox *sandbox, const SavedBattleGame *battle)
+{
+	for (const auto &queued : _queue)
+	{
+		if (queued.endTurn && _entries[queued.entry].sandbox.get() == sandbox)
+		{
+			return std::string();
+		}
+	}
+	Pending op{ 0, nullptr, 0, 0, 0, 0 };
+	op.endTurn = true;
+	return queueBattleOp(sandbox, battle, op, "endTurn");
+}
+
 std::string LuaHost::queueMapOp(const LuaSandbox *sandbox, const SavedBattleGame *battle, const char *method, MapOp mapOp, int x, int y, int z, int part, int id, int set, int value, int done)
 {
 	Pending op{ 0, nullptr, x, y, z, done };
@@ -4353,6 +4793,7 @@ void LuaHost::dropQueued(size_t from)
 void LuaHost::dropQueue()
 {
 	_screens.clear();
+	_endTurn = false;
 	if (!_queue.empty())
 	{
 		writeJournal("lua", "queue", std::to_string(_queue.size()) + " queued changes are dropped: the battle they were for is gone");
@@ -4690,6 +5131,13 @@ void LuaHost::runQueueNow(SavedBattleGame *battle, bool all)
 			{
 				entry.sandbox->drop(op.done);
 			}
+			continue;
+		}
+		if (op.endTurn)
+		{
+			// not here: a save runs the queue too, the turn ends in the battle's own moment (BattlescapeGame::think)
+			_endTurn = true;
+			battle->getGeoscapeSave()->luaTouch(entry.id, "spawn");
 			continue;
 		}
 		result.ran = true;

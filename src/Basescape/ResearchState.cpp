@@ -296,6 +296,10 @@ void ResearchState::fillProjectList(size_t scrl)
 		const RuleResearch *r = proj->getRules();
 
 		std::string wstr = tr(r->getName());
+		if (proj->getInsight())
+		{
+			wstr = tr("STR_HD_RESEARCH_INSIGHT").arg(wstr);
+		}
 		_lstResearch->addRow(3, wstr.c_str(), sstr.str().c_str(), tr(proj->getResearchProgress()).c_str());
 	}
 	_txtAvailable->setText(tr("STR_SCIENTISTS_AVAILABLE").arg(_base->getAvailableScientists()));

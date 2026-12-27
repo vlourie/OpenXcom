@@ -2235,6 +2235,11 @@ void DebriefingState::prepareDebriefing()
 	}
 
 	_missionStatistics->success = success;
+	// the result is known, the battle is already taken apart: the mods get the globe's side of it only
+	if (auto *lua = _game->getMod()->getLuaHost())
+	{
+		lua->fire(LuaHost::MISSION_END, { save, LuaHost::Arg::flag(success) });
+	}
 
 	if (success && ruleDeploy && base)
 	{

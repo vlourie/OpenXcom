@@ -54,7 +54,7 @@ TYPES = {
 CAPS = ("screens", "economy", "spawn", "map")
 CLOSED_CAPS = ()
 # обработчики только для luaApi: 2, в движке namesApi1 их не знает
-API2_EVENTS = ("newHour", "newDay", "newMonth", "battleStart", "battleEnd")
+API2_EVENTS = ("newHour", "newDay", "newMonth", "battleStart", "battleEnd", "missionEnd")
 
 # имена характеристик для getStat, setStat, addStat, getExp
 STATS_RU = "timeUnits, stamina, health, manaPool, bravery, reactions, firing, throwing, strength, psiStrength, psiSkill, melee"
@@ -259,6 +259,8 @@ METHODS = {
         "spawnItem": ("type, x, y, z[, done]", "создать предмет на клетке после обработчика: done(item) или done(nil, причина). Разрешение spawn", "create an item on a tile after the handler: done(item) or done(nil, reason). Permission spawn"),
         "removeItem": ("item[, done]", "снять предмет после обработчика: done(true) или done(nil, причина). Разрешение spawn", "remove an item after the handler: done(true) or done(nil, reason). Permission spawn"),
         "spawnUnit": ("{ type, x, y, z, faction, direction, done }", "создать юнита после обработчика: done(unit) или done(nil, причина). По умолчанию враг. Разрешение spawn", "create a unit after the handler: done(unit) or done(nil, reason). An enemy by default. Permission spawn"),
+        "endTurn": ("", "закончить ход игрока после обработчика, как кнопка конца хода: true. В чужой ход ничего не делает: false. Разрешение spawn",
+                    "end the player's turn after the handler, as the end turn button does: true. On another side's turn it does nothing: false. Permission spawn"),
         "getMapSets": ("", "наборы карты этого боя, список { name, size }; слова не требует, только luaApi: 2", "the map sets of this battle, a list of { name, size }; takes no word, only luaApi: 2"),
         "tryConcealUnit": ("unit", "попробовать скрыть юнита от врага; итог true или false", "try to conceal a unit from the enemy; the result is true or false"),
         "getTag": ("name", "значение тега BattleGame", "the value of a BattleGame tag"),
@@ -357,6 +359,8 @@ METHODS = {
     },
     "geoscape": {
         "getFunds": ("", "деньги, только luaApi: 2", "the money, only luaApi: 2"),
+        "getInsight": ("type", "на сколько процентов тема дешевле из-за озарения, 0: нет", "by how many percent an insight makes the topic cheaper, 0: none"),
+        "setInsight": ("type, percent", "озарение: начатая после этого тема дешевле на percent, от 0 до 90; 0 снимает. Разрешение economy", "an insight: the topic started after this costs percent less, from 0 to 90; 0 takes it back. Permission economy"),
         "addFunds": ("n", "прибавить деньги, n от -1000000000 до 1000000000. Разрешение economy", "add money, n from -1000000000 to 1000000000. Permission economy"),
         "getTime": ("", "таблица по Гринвичу: second, minute, hour, day, month, year, secondsPastMidnight, daysPastEpoch", "a table in Greenwich time: second, minute, hour, day, month, year, secondsPastMidnight, daysPastEpoch"),
         "difficultyLevel": ("", "сложность, DIFF_*", "the difficulty, DIFF_*"),
@@ -538,6 +542,7 @@ METHODS = {
         "hireSoldier": ("type[, done]", "нанять солдата после обработчика, бесплатно: done(soldier) или done(nil, причина). Разрешение economy", "hire a soldier after the handler, free: done(soldier) or done(nil, reason). Permission economy"),
         "getSoldiers": ("", "солдаты базы; тех, кто ещё едет на базу, в списке нет", "the base's soldiers; those still on the way to the base are not on the list"),
         "getResearch": ("", "идущие исследования, у каждого таблица: type, тип темы, scientists, сколько учёных работает, spent, сколько сделано, cost, сколько нужно. spent и cost в днях работы одного учёного", "the research under way, a table for each: type, the topic's type, scientists, how many work on it, spent, how much is done, cost, how much it takes. spent and cost are in days of work of one scientist"),
+        "getAvailableResearch": ("", "типы тем, которые база может начать: список экрана новых проектов, без скрытых игроком. Перебирает все темы правил, вызывайте редко", "the types of the topics the base can start: the list of the new projects' screen, without those the player has hidden. It goes over every topic of the rules, call it rarely"),
         "addResearch": ("type, n", "прибавить идущему исследованию n дней работы одного учёного; возвращает, сколько прибавлено: последний день остаётся учёным. База не ведёт такую тему: ошибка. Разрешение economy", "add n days of work of one scientist to a research under way; returns how much was added: the last day is left to the scientists. The base has no such research under way: an error. Permission economy"),
     },
     "statsForNerds": {
@@ -623,6 +628,8 @@ EVENTS = {
                  "a new game month, the report is already counted; in one tick the month, the day, the hour; only luaApi: 2"),
     "battleStart": ("BATTLE_START", "battle", "бой создан, предпросмотр не считается; только чтение; только luaApi: 2", "a battle is created, a preview does not count; read only; only luaApi: 2"),
     "battleEnd": ("BATTLE_END", "battle, aborted", "бой кончился, итог миссии ещё не посчитан; только чтение; только luaApi: 2", "a battle ended, the mission's result is not counted yet; read only; only luaApi: 2"),
+    "missionEnd": ("MISSION_END", "geoscape_game, success", "итог миссии посчитан, отчёты ещё не закрыты; боя уже нет, game.getBattle() даёт nil; только luaApi: 2",
+                   "the mission's result is counted, the reports are not closed yet; the battle is gone, game.getBattle() gives nil; only luaApi: 2"),
 }
 
 # аргумент обработчика: (по-русски, по-английски)
@@ -630,6 +637,7 @@ ARG_WORDS = {
     "unit": ("юнит, с которым это произошло", "the unit it happened to"),
     "item": ("предмет; в <code>healUnit</code> и <code>skillUseUnit</code> то, чем действуют, в <code>skillUseUnit</code> может быть nil", "the item; in <code>healUnit</code> and <code>skillUseUnit</code> the one used, in <code>skillUseUnit</code> it may be nil"),
     "battle": ("бой", "the battle"),
+    "success": ("true, если игра засчитала победу, иначе false", "true if the game counted a victory, otherwise false"),
     "turn": ("номер хода", "the turn number"),
     "aborted": ("1, если отряд ушёл по команде, иначе 0", "1 if the squad left on an order, otherwise 0"),
     "side": ("в <code>newTurn*</code> чей сейчас ход, <code>FACTION_*</code>; в обработчиках урона сторона юнита, <code>SIDE_*</code>", "in <code>newTurn*</code> whose turn it is, <code>FACTION_*</code>; in the damage handlers the side of the unit, <code>SIDE_*</code>"),
@@ -1219,6 +1227,80 @@ RECIPES = [
              "    end\n"
              "  end\n"
              "end)\n"},
+    {"id": "surrender", "ru": "Бой: последний враг сдаётся", "en": "Battle: the last enemy surrenders",
+     "ru_text": "В начале вашего хода остался один враг на ногах: он падает без сознания, и ход кончается сам. Игра проверяет потери, видит победу и заканчивает бой как обычно, пленный ваш. Нужны <code>luaApi: 2</code> и <code>luaCaps: [spawn]</code>. Без <code>battle:endTurn()</code> бой шёл бы дальше: смерть и обморок, записанные из Lua, игра замечает только при своей следующей проверке потерь.",
+     "en_text": "Your turn starts and one enemy is left standing: it passes out, and the turn ends by itself. The game counts the losses, sees the victory and ends the battle as usual, the prisoner is yours. It takes <code>luaApi: 2</code> and <code>luaCaps: [spawn]</code>. Without <code>battle:endTurn()</code> the battle would go on: a death or a faint written from Lua is noticed only at the game's next check of losses.",
+     "api": 2, "caps": "spawn",
+     "rul": "extraStrings:\n  - type: en-US\n    strings:\n      STR_MY_SURRENDER: \"The last enemy surrenders\"\n",
+     "code": "local called = 0\n"
+             "game.on(\"newTurnUnit\", function(unit, battle, turn, side)\n"
+             "  if side ~= game.FACTION_PLAYER or called == turn then return end\n"
+             "  called = turn\n"
+             "  local last, count = nil, 0\n"
+             "  for _, enemy in ipairs(battle:getUnits(game.FACTION_HOSTILE)) do\n"
+             "    if not enemy:isKilled() and not enemy:isStunned() then\n"
+             "      last, count = enemy, count + 1\n"
+             "    end\n"
+             "  end\n"
+             "  if count == 1 then\n"
+             "    last:setStun(last:getHealth())\n"
+             "    battle:flashMessage(\"STR_MY_SURRENDER\")\n"
+             "    battle:endTurn()\n"
+             "  end\n"
+             "end)\n"},
+    {"id": "insight", "ru": "Озарение за победу: следующая тема дешевле", "en": "An insight for a victory: the next topic costs less",
+     "ru_text": "Миссия выиграна: случайная тема из списка новых проектов становится дешевле на 25 %, и окно на глобусе скажет какая. На экранах исследований у неё появится пометка «(Озарение)». Нужны <code>luaApi: 2</code> и <code>luaCaps: [screens, economy]</code>. Победу решает сама игра: <code>success</code> верен и для побега, и для сопровождения, и для штурма. Озарение ждёт в сейве, пока тему не изучат. Снимете мод: оно останется.",
+     "en_text": "A mission is won: a random topic from the list of new projects gets 25% cheaper, and a window on the globe says which. On the research screens it is marked \"(Insight)\". It takes <code>luaApi: 2</code> and <code>luaCaps: [screens, economy]</code>. The game itself decides what a victory is: <code>success</code> is right for an escape, an escort and an assault too. The insight waits in the save until the topic is researched. Remove the mod: it stays.",
+     "api": 2, "caps": "screens, economy",
+     "rul": "extraStrings:\n  - type: en-US\n    strings:\n      STR_MY_INSIGHT: \"An insight!\"\n      STR_MY_OK: \"OK\"\n",
+     "code": "local topic, percent = \"\", 25\n"
+             "\n"
+             "game.screen(\"insight\", function(ui)\n"
+             "  ui:window{ x = 32, y = 40, w = 256, h = 110 }\n"
+             "  ui:text{ x = 40, y = 50, w = 240, h = 17, text = \"STR_MY_INSIGHT\", big = true, align = \"center\" }\n"
+             "  ui:text{ x = 40, y = 78, w = 240, h = 20, text = topic, align = \"center\", wrap = true }\n"
+             "  ui:text{ x = 40, y = 100, w = 240, h = 10, text = \"-\" .. percent .. \"%\", align = \"center\" }\n"
+             "  ui:button{ x = 110, y = 124, w = 100, h = 16, text = \"STR_MY_OK\", onClick = function() ui:close() end }\n"
+             "end)\n"
+             "\n"
+             "game.on(\"missionEnd\", function(geoscape_game, success)\n"
+             "  if not success then return end\n"
+             "  local topics = {}\n"
+             "  for _, base in ipairs(game.getBases()) do\n"
+             "    for _, name in ipairs(base:getAvailableResearch()) do\n"
+             "      if geoscape_game:getInsight(name) == 0 then topics[#topics + 1] = name end\n"
+             "    end\n"
+             "  end\n"
+             "  if #topics == 0 then return end\n"
+             "  topic = topics[geoscape_game:randomRange(1, #topics)]\n"
+             "  geoscape_game:setInsight(topic, percent)\n"
+             "  game.openScreen(\"insight\")\n"
+             "end)\n"},
+    {"id": "settings", "ru": "Ползунок, который помнит своё место", "en": "A slider that remembers its place",
+     "ru_text": "Экран настроек мода: сколько здоровья бойцы возвращают за ход. <code>game.setSetting</code> хранит число вне сейвов, поэтому оно то же в любой кампании, в быстром бою и после перезапуска игры. Нужны <code>luaApi: 2</code> и <code>luaCaps: [screens]</code>; самим настройкам слово не нужно. Второй аргумент <code>getSetting</code> — значение, пока настройки ещё нет.",
+     "en_text": "A mod's settings screen: how much health your soldiers regain a turn. <code>game.setSetting</code> keeps the number outside the saves, so it is the same in any campaign, in a quick battle and after a restart of the game. It takes <code>luaApi: 2</code> and <code>luaCaps: [screens]</code>; the settings themselves need no word. The second argument of <code>getSetting</code> is the value while there is no setting yet.",
+     "api": 2, "caps": "screens",
+     "rul": "extraStrings:\n  - type: en-US\n    strings:\n      STR_MY_SETTINGS: \"My mod: settings\"\n      STR_MY_REGEN_TURN: \"Health a turn\"\n      STR_MY_OK: \"OK\"\n",
+     "code": "local regen = game.getSetting(\"regen\", 2)\n"
+             "\n"
+             "game.on(\"newTurnUnit\", function(unit, battle, turn, side)\n"
+             "  if side == game.FACTION_PLAYER and unit:getFaction() == side and not unit:isKilled() and not unit:isStunned() then\n"
+             "    unit:addHealth(regen)\n"
+             "  end\n"
+             "end)\n"
+             "\n"
+             "game.screen(\"settings\", function(ui)\n"
+             "  ui:window{ x = 32, y = 40, w = 256, h = 110 }\n"
+             "  ui:text{ x = 40, y = 50, w = 240, h = 17, text = \"STR_MY_SETTINGS\", big = true, align = \"center\" }\n"
+             "  ui:text{ x = 50, y = 80, w = 180, h = 10, text = \"STR_MY_REGEN_TURN\" }\n"
+             "  local shown = ui:text{ x = 230, y = 80, w = 40, h = 10, text = tostring(regen), align = \"right\" }\n"
+             "  ui:slider{ x = 50, y = 94, w = 220, h = 16, min = 0, max = 10, value = regen, onChange = function(_, value)\n"
+             "    regen = value\n"
+             "    shown:setText(tostring(value))\n"
+             "    game.setSetting(\"regen\", value)\n"
+             "  end }\n"
+             "  ui:button{ x = 110, y = 124, w = 100, h = 16, text = \"STR_MY_OK\", onClick = function() ui:close() end }\n"
+             "end, { menu = \"STR_MY_SETTINGS\" })\n"},
 ]
 
 CONST_WORDS = {
@@ -1259,15 +1341,15 @@ TEXT = {
             ("Попадание и урон", "сила, часть тела, сторона, что сколько снимает, шанс превращения и взрыва, поджог, раскрытие атакующего"),
             ("Аптечка и навык", "сколько лечит аптечка, идёт ли действие навыка дальше, списывать ли за него очки времени"),
             ("Предмет в бою", "патроны, таймер и взведение взрывателя, заряды аптечки, стоимость переноса"),
-            ("Бой", "сообщения, скрытие юнита, открытие клеток игроку, уровень снаряжения врага, списки юнитов и предметов"),
+            ("Бой", "сообщения, скрытие юнита, открытие клеток игроку, уровень снаряжения врага, списки юнитов и предметов, конец хода игрока"),
             ("Солдат", "постоянные характеристики, раны, недостающие здоровье и мана"),
             ("Расчёты движка", "шанс пси-атаки и удара, сколько опыта за попадание, звук шага, замечено ли НЛО, итог месяца для страны"),
             ("Реакции и видимость", "шанс реакции, видит ли юнит цель, камуфляж, вес цели для ИИ"),
             ("Формулы из рулсета", "сила и точность оружия, защита от пси, уклонение, восстановление за ход"),
             ("Магазин и справка", "цены покупки и продажи, свои строки на странице для нердов"),
             ("Чужие правила", "найти правила предмета, брони, юнита, навыка, исследования и ячейки инвентаря по имени"),
-            ("Конец миссии", "срок лечения, сколько здоровья и маны солдат недобирает на базе"),
-            ("Служебное", "теги юнита, предмета, боя, солдата и геоскейпа, журнал"),
+            ("Конец миссии", "срок лечения, сколько здоровья и маны солдат недобирает на базе, озарение за победу"),
+            ("Служебное", "теги юнита, предмета, боя, солдата и геоскейпа, настройки мода вне сейвов, журнал"),
         ],
         "cannot": "<b>Из Lua нельзя:</b>"
                   "<ul><li>производство, начало и отмена исследований; базы, деньги и ускорение идущих исследований только с разрешением <code>economy</code>. Без него геоскейп можно читать, а менять только теги, итог месяца для страны, обнаружение НЛО и цены;</li>"
@@ -1297,7 +1379,7 @@ TEXT = {
         "h_api": "Объекты",
         "th_method": "Метод", "th_what": "Что делает",
         "h_game": "Таблица game",
-        "game": "<code>game.on(имя, функция)</code> подписывает функцию на обработчик, только пока грузится <code>main.lua</code>. <code>game.log(...)</code> и <code>print(...)</code> пишут строку в журнал игры. <code>game.getRules()</code> даёт все правила игры, в том числе из других модов, таблица <code>rules</code> выше. С <code>luaApi: 2</code>: <code>game.getBattle()</code> и <code>game.getGeoscape()</code> дают бой и кампанию там, где обработчик их не получает, например из щелчка на экране; боя нет: nil. <code>game.getBases()</code> даёт таблицу баз игрока, в бою и в щелчке тоже. Только разрешение <code>screens</code>: <code>game.screen(имя, функция[, { menu = \"STR_NAME\", interface = \"pauseMenu\" }])</code> объявляет экран, только пока грузится <code>main.lua</code>; <code>game.openScreen(имя)</code> открывает его из обработчика.",
+        "game": "<code>game.on(имя, функция)</code> подписывает функцию на обработчик, только пока грузится <code>main.lua</code>. <code>game.log(...)</code> и <code>print(...)</code> пишут строку в журнал игры. <code>game.getRules()</code> даёт все правила игры, в том числе из других модов, таблица <code>rules</code> выше. С <code>luaApi: 2</code>: <code>game.getBattle()</code> и <code>game.getGeoscape()</code> дают бой и кампанию там, где обработчик их не получает, например из щелчка на экране; боя нет: nil. <code>game.getBases()</code> даёт таблицу баз игрока, в бою и в щелчке тоже. <code>game.setSetting(имя, значение)</code> запоминает настройку мода вне сейвов, <code>game.getSetting(имя[, по умолчанию])</code> её даёт. Они общие для всех кампаний и быстрых боёв и переживают перезапуск игры; то, что случилось в кампании, храните в тегах. Значение: true, false, число или строка без переносов, <code>nil</code> удаляет. Имя: латинские буквы, цифры, <code>_</code>, <code>-</code>, точка. До 64 имён и 4096 байт на мод. Читать можно и в самом <code>main.lua</code>, записывать только в обработчиках и на экранах, в том числе в <code>onClose</code>, но не в обработчиках «без случайных чисел». Ошибка Lua запись не отменяет. Файл <code>lua_settings/mod-имя.yml</code> в папке пользователя пишет сама игра, испорченный она считает пустым. Только разрешение <code>screens</code>: <code>game.screen(имя, функция[, { menu = \"STR_NAME\", interface = \"pauseMenu\" }])</code> объявляет экран, только пока грузится <code>main.lua</code>; <code>game.openScreen(имя)</code> открывает его из обработчика.",
         "h_caps": "Разрешения и свои экраны",
         "caps": "<p>С <code>luaApi: 2</code> у мода есть разрешения: слова в <code>metadata.yml</code>, например <code>luaCaps: [screens, economy]</code>. Без слова метода для мода нет: вызов даёт ошибку Lua с названием разрешения. Неизвестное слово или <code>luaCaps</code> при <code>luaApi: 1</code> отключают Lua мода. Сейчас есть четыре слова: <code>screens</code>, <code>economy</code>, <code>spawn</code> и <code>map</code>.</p>"
                 "<ul><li>Экран строится из виджетов игры в координатах 320×200, поэтому работает при любом разрешении и масштабе.</li>"
@@ -1309,16 +1391,18 @@ TEXT = {
                 "<li>Потолки: 64 виджета, 2000 строк списка, 8 столбцов, 256 пунктов, 64 экрана на мод, вложенность и очередь вместе 4, один экран на вызов, 8 экранов за ход боя или день кампании. Сверх потолка: ошибка мода, игра живёт.</li></ul>"
                 "<p><code>economy</code>: деньги, склад, персонал, наём и ускорение исследований, только вне боя.</p>"
                 "<ul><li><b>Переменные Lua обнуляются при каждом новом бою и загрузке.</b> Счётчик дней в переменной забудется после первого боя. Всё, что должно пережить бой, держите в тегах, для кампании раздел <code>GeoscapeGame</code>.</li>"
-                "<li>Читать можно без слова: <code>game.getBases()</code>, <code>geoscape:getFunds()</code>, методы чтения <code>base</code>. Менять можно только со словом и только в <code>newHour</code>, <code>newDay</code>, <code>newMonth</code>, в щелчке на экране и в функции <code>done</code> у <code>hireSoldier</code>. В бою нельзя: конец боя сам считает склад.</li>"
+                "<li>Читать можно без слова: <code>game.getBases()</code>, <code>geoscape:getFunds()</code>, методы чтения <code>base</code>. Менять можно только со словом и только в <code>newHour</code>, <code>newDay</code>, <code>newMonth</code> (озарение ещё и в <code>missionEnd</code>), в щелчке на экране и в функции <code>done</code> у <code>hireSoldier</code>. В бою нельзя: конец боя сам считает склад.</li>"
                 "<li>Эти три обработчика могут открыть экран: <code>game.openScreen</code>. <code>battleStart</code> и <code>battleEnd</code> ничего не пишут.</li>"
-                "<li>Деньги, склад, персонал и ход исследований меняются сразу. Ошибка Lua в том же вызове отменяет всё, что вызов успел, и наём тоже. Теги и записи в солдата, например <code>setWoundRecovery</code>, она не отменяет.</li>"
+                "<li><code>missionEnd(geoscape_game, success)</code> приходит после каждого боя, и быстрого тоже: игра уже решила, победа это или нет. Можно ставить теги кампании, озарение и настройки и открыть экран: он появится на глобусе, когда закроются отчёты. Деньги, склад и персонал ещё нельзя: отложите награду в тег и выдайте в <code>newHour</code>. Боя уже нет: что нужно о нём знать, соберите в <code>battleEnd</code> в переменную.</li>"
+                "<li><code>geoscape:setInsight(type, percent)</code>, озарение: тема, начатая после этого, стоит на percent процентов меньше, и срок короче. На экранах исследований у неё пометка «(Озарение)». Уже идущей теме цену не меняет: её ускоряет <code>addResearch</code>. Хранится в сейве, пока тему не изучат; отмена темы игроком озарение не тратит. Что выбрать, подскажет <code>base:getAvailableResearch()</code>.</li>"
+                "<li>Деньги, склад, персонал, ход исследований и озарение меняются сразу. Ошибка Lua в том же вызове отменяет всё, что вызов успел, и наём тоже. Теги и записи в солдата, например <code>setWoundRecovery</code>, она не отменяет.</li>"
                 "<li><code>addResearch(type, n)</code>: день одного учёного это 1. Плюс день всей группе: <code>n = scientists</code>, четверть темы: <code>n = cost // 4</code>. Прибавка не закрывает тему сама: последний день остаётся учёным, и тема закончится в ближайшую полночь как обычно, с окном и статьёй. Без учёных она ждёт. Начать или отменить тему из Lua нельзя.</li>"
                 "<li><code>addFunds</code> попадает в приход или расход месяца, как обычные деньги. В <code>newMonth</code> отчёт прошлого месяца уже посчитан: деньги идут в новый месяц. Долг ниже порога даёт обычное предупреждение совета, затем обычный проигрыш.</li>"
                 "<li><code>hireSoldier(type[, done])</code> бесплатный: цену, если нужна, снимает сам мод. Солдат создаётся после обработчика и едет на базу обычной пересылкой. <code>done(soldier)</code> получает нового солдата, <code>done(nil, причина)</code> отказ: нет мест или месячный лимит. Объекты из обработчика в <code>done</code> уже мертвы, базу берите заново через <code>game.getBases()</code>.</li>"
                 "<li>Склад сверх лимита игра обрабатывает как обычно: окно продажи, которое нельзя закрыть, пока лишнее не продано. Не выдавайте игроку больше, чем вмещает склад. На Пиратках <code>getStores().used</code> бывает отрицательным: есть предметы с отрицательным размером.</li>"
                 "<li>Мод снят: деньги, предметы обычных правил, персонал и сделанная работа по исследованиям остаются, отмены нет; теги теряются при новом сохранении. В сейв пишется отметка <code>luaTouched</code>, она остаётся и после снятия мода и видна в отчёте об ошибке.</li>"
                 "<li>Потолки: <code>addFunds</code> до ±1 000 000 000 за вызов, предметы и персонал до 1 000 000 000 за вызов, наём 16 за вызов и 64 в сутки. Сверх потолка: ошибка мода, игра живёт.</li></ul>"
-                "<p><code>spawn</code>: создание и снятие предметов и юнитов в бою и смена стороны, пять методов: <code>battle:spawnItem</code>, <code>battle:removeItem</code>, <code>battle:spawnUnit</code>, <code>unit:giveItem</code>, <code>unit:setFaction</code>.</p>"
+                "<p><code>spawn</code>: создание и снятие предметов и юнитов в бою, смена стороны и конец хода, шесть методов: <code>battle:spawnItem</code>, <code>battle:removeItem</code>, <code>battle:spawnUnit</code>, <code>battle:endTurn</code>, <code>unit:giveItem</code>, <code>unit:setFaction</code>.</p>"
                 "<ul><li><b>Это деньги из воздуха и другой бой.</b> Предмет, оставшийся на поле, после победы едет на базу и продаётся. Новый враг продлевает бой: бой не кончится, пока он жив. Считайте, что мод пишет баланс игрока.</li>"
                 "<li>Вызов ничего не делает на месте: запрос встаёт в очередь и выполняется, когда игра закончила свой шаг. Предметы все сразу, юниты по одному за такт, примерно десять в секунду, порядок запросов сохраняется. Перед сохранением очередь выполняется вся.</li>"
                 "<li>Итог приходит в необязательную функцию <code>done</code>: <code>done(item)</code>, <code>done(unit)</code>, <code>done(true)</code> при снятии, <code>done(nil, причина)</code> при отказе. Отказ и его причина не ошибка мода. Ручки обработчика в <code>done</code> мертвы, бой берите заново: <code>game.getBattle()</code>. Ошибка Lua в <code>done</code> снимает то, что он получил.</li>"
@@ -1328,6 +1412,7 @@ TEXT = {
                 "<li><code>unit:giveItem(type[, done])</code> работает как автоснаряжение: нет слота, тяжело или такой предмет уже есть, тогда отказ. Часть солдат предмет не возьмёт, проверяйте <code>done</code>.</li>"
                 "<li><code>unit:setFaction(faction[, turns[, done]])</code>: юнит играет за другую сторону <code>turns</code> её ходов, от 1 до 999, по умолчанию 1, и в начале хода игрока сам возвращается к своей. Если эта сторона ходит сейчас, текущий ход считается первым, а ОВ у юнита сразу полные. Враг на стороне игрока управляется как свой, свой боец на стороне врага ходит сам. <code>getOriginalFaction</code> не меняется. Вызов с исходной стороной возвращает юнита сразу, повторный вызов задаёт срок заново. Мёртвый или оглушённый: <code>done(nil, причина)</code>.</li>"
                 "<li>Конец боя при смене стороны считается как при псиконтроле. Пока ваш боец на чужой стороне, он живой противник, и победы нет. Не осталось бойцов под управлением игрока: поражение. Последний враг на стороне игрока при включённой опции захвата псионикой становится пленным. Обычный псиконтроль главнее: срок от мода пропадает. Следующий этап миссии возвращает всех.</li>"
+                "<li><code>battle:endTurn()</code>: то же, что кнопка конца хода, когда игра закончит выстрелы, взрывы, панику и запросы очереди. Несколько просьб за ход: один конец хода. Исход решает игра: записанные из Lua смерти она считает как раз здесь. Мод, который зовёт его в начале каждого хода игрока, превращает бой в автобой.</li>"
                 "<li><code>battleStart</code> записывать не может и экран не открывает, зато может поставить запрос: он выполнится на первом такте после снаряжения. Обработчики только для чтения и <code>battleEnd</code> запросов не ставят. Конец боя отбрасывает очередь, журнал называет число отброшенных.</li>"
                 "<li>Случайность создания идёт от сида боя: при том же сиде те же юниты в тех же клетках. В сейве отметка <code>luaTouched</code>.</li>"
                 "<li>Мод снят: созданные предметы и юниты при загрузке сейва исчезают из боя, вещи такого юнита тоже, журнал называет каждый. Обычные предметы, выданные юниту мода, пропадают вместе с ним, а бой продолжается. Срок смены стороны хранится в сейве, и юнит вернётся вовремя и без мода.</li>"
@@ -1347,7 +1432,7 @@ TEXT = {
                 "<li>Потолки: 64 изменения за вызов, 512 за ход боя. Сверх потолка: ошибка мода, игра живёт.</li></ul>",
         "h_const": "Константы",
         "h_tags": "Теги: память между сохранениями",
-        "tags": "Переменные Lua обнуляются при загрузке сейва, в новом бою и по Ctrl+F5. Долгая память — только теги. Тег объявляется в рулсете мода, например в файле <code>Ruleset/my_mod.rul</code>:"
+        "tags": "Переменные Lua обнуляются при загрузке сейва, в новом бою и по Ctrl+F5. Долгая память кампании — только теги; настройки самого мода, общие для всех сейвов, — <code>game.setSetting</code>. Тег объявляется в рулсете мода, например в файле <code>Ruleset/my_mod.rul</code>:"
                 "<pre>extended:\n  tags:\n    BattleUnit:\n      MY_REGEN: int\n    BattleItem:\n      MY_CHARGE: int</pre>"
                 "Разделы по объектам: BattleUnit, BattleItem, BattleGame, GeoscapeGame, GeoscapeSoldier, Country, Ufo, Craft, RuleArmor, RuleItem, RuleSoldier, RuleSoldierBonus, RuleUfo, RuleCraft, RuleCountry, RuleResearch. Имя тега одно на всю игру: то же имя во втором разделе движок отбросит с ошибкой в своём журнале. "
                 "В коде имя без приставки: <code>unit:getTag(\"MY_REGEN\")</code>. Чтение и запись незнакомого тега — ошибка: опечатка видна сразу. Тег с одним именем в двух модах — один на двоих. "
@@ -1395,15 +1480,15 @@ TEXT = {
             ("A hit and damage", "the power, the body part, the side, what takes how much, the chance of transformation and explosion, setting on fire, revealing the attacker"),
             ("A medikit and a skill", "how much a medikit heals, whether a skill's action goes on, whether it costs time units"),
             ("An item in battle", "rounds, the fuse timer and arming, medikit charges, the moving cost"),
-            ("The battle", "messages, concealing a unit, discovering tiles for the player, the enemy's item level, lists of units and items"),
+            ("The battle", "messages, concealing a unit, discovering tiles for the player, the enemy's item level, lists of units and items, the end of the player's turn"),
             ("A soldier", "permanent stats, wounds, missing health and mana"),
             ("The engine's calculations", "the chance of psi and melee attacks, how much experience a hit gives, the sound of a step, whether a UFO is detected, the end of a month for a country"),
             ("Reactions and visibility", "the reaction chance, whether a unit sees a target, camouflage, a target's weight for the AI"),
             ("Formulas from the ruleset", "a weapon's power and accuracy, psi defence, dodge, recovery per turn"),
             ("The shop and the reference", "purchase and sale prices, your own rows on the nerds' page"),
             ("Other rules", "find the rules of an item, armor, unit, skill, research or inventory slot by name"),
-            ("The end of a mission", "the recovery time, how much health and mana a soldier lacks at the base"),
-            ("Service", "tags of units, items, the battle, soldiers and the geoscape, the log"),
+            ("The end of a mission", "the recovery time, how much health and mana a soldier lacks at the base, an insight for a victory"),
+            ("Service", "tags of units, items, the battle, soldiers and the geoscape, the mod's settings outside the saves, the log"),
         ],
         "cannot": "<b>From Lua you cannot:</b>"
                   "<ul><li>touch production, start or cancel research; bases, money and speeding up the research under way only with the permission <code>economy</code>. Without it the geoscape can be read, and only tags, a country's month, UFO detection and prices can be changed;</li>"
@@ -1433,7 +1518,7 @@ TEXT = {
         "h_api": "Objects",
         "th_method": "Method", "th_what": "What it does",
         "h_game": "The game table",
-        "game": "<code>game.on(name, function)</code> subscribes a function to a handler, only while <code>main.lua</code> loads. <code>game.log(...)</code> and <code>print(...)</code> write a line to the game's log. <code>game.getRules()</code> gives all the game's rules, those of other mods too, the <code>rules</code> table above. With <code>luaApi: 2</code>: <code>game.getBattle()</code> and <code>game.getGeoscape()</code> give the battle and the campaign where a handler does not receive them, a click on a screen for one; no battle: nil. <code>game.getBases()</code> gives a table of the player's bases, in a battle and in a click too. Only with the permission <code>screens</code>: <code>game.screen(name, function[, { menu = \"STR_NAME\", interface = \"pauseMenu\" }])</code> declares a screen, only while <code>main.lua</code> loads; <code>game.openScreen(name)</code> opens it from a handler.",
+        "game": "<code>game.on(name, function)</code> subscribes a function to a handler, only while <code>main.lua</code> loads. <code>game.log(...)</code> and <code>print(...)</code> write a line to the game's log. <code>game.getRules()</code> gives all the game's rules, those of other mods too, the <code>rules</code> table above. With <code>luaApi: 2</code>: <code>game.getBattle()</code> and <code>game.getGeoscape()</code> give the battle and the campaign where a handler does not receive them, a click on a screen for one; no battle: nil. <code>game.getBases()</code> gives a table of the player's bases, in a battle and in a click too. <code>game.setSetting(name, value)</code> keeps a setting of the mod outside the saves, <code>game.getSetting(name[, default])</code> gives it back. They are common to all campaigns and quick battles and outlive a restart of the game; what happened in a campaign belongs in tags. A value is true, false, a number or a text of one line, <code>nil</code> deletes it. A name is Latin letters, digits, <code>_</code>, <code>-</code>, a full stop. Up to 64 names and 4096 bytes a mod. You may read in <code>main.lua</code> itself, write only in handlers and on screens, <code>onClose</code> too, but not in the handlers marked \"no random numbers\". A Lua error does not undo a write. The game itself writes the file <code>lua_settings/mod-name.yml</code> in the user folder, a broken one counts as empty. Only with the permission <code>screens</code>: <code>game.screen(name, function[, { menu = \"STR_NAME\", interface = \"pauseMenu\" }])</code> declares a screen, only while <code>main.lua</code> loads; <code>game.openScreen(name)</code> opens it from a handler.",
         "h_caps": "Permissions and screens of your own",
         "caps": "<p>With <code>luaApi: 2</code> a mod has permissions: words in <code>metadata.yml</code>, for example <code>luaCaps: [screens, economy]</code>. Without the word there is no method for the mod: a call gives a Lua error naming the permission. An unknown word, or <code>luaCaps</code> with <code>luaApi: 1</code>, switches the mod's Lua off. There are four words now: <code>screens</code>, <code>economy</code>, <code>spawn</code> and <code>map</code>.</p>"
                 "<ul><li>A screen is made of the game's widgets in coordinates 320×200, so it works at any resolution and scale.</li>"
@@ -1445,16 +1530,18 @@ TEXT = {
                 "<li>Ceilings: 64 widgets, 2000 list rows, 8 columns, 256 options, 64 screens a mod, nesting and the queue together 4, one screen a call, 8 screens a battle turn or a campaign day. Over a ceiling: the mod's error, the game lives.</li></ul>"
                 "<p><code>economy</code>: money, stores, personnel, hiring and speeding up research, only out of a battle.</p>"
                 "<ul><li><b>Lua variables are reset at every new battle and load.</b> A day counter in a variable is forgotten after the first battle. Whatever has to outlive a battle goes into tags, for the campaign the section <code>GeoscapeGame</code>.</li>"
-                "<li>Reading needs no word: <code>game.getBases()</code>, <code>geoscape:getFunds()</code>, the reading methods of <code>base</code>. Changes need the word and work only in <code>newHour</code>, <code>newDay</code>, <code>newMonth</code>, in a click on a screen and in the function <code>done</code> of <code>hireSoldier</code>. Not in a battle: its end counts the stores itself.</li>"
+                "<li>Reading needs no word: <code>game.getBases()</code>, <code>geoscape:getFunds()</code>, the reading methods of <code>base</code>. Changes need the word and work only in <code>newHour</code>, <code>newDay</code>, <code>newMonth</code> (an insight in <code>missionEnd</code> too), in a click on a screen and in the function <code>done</code> of <code>hireSoldier</code>. Not in a battle: its end counts the stores itself.</li>"
                 "<li>These three handlers may open a screen: <code>game.openScreen</code>. <code>battleStart</code> and <code>battleEnd</code> write nothing.</li>"
-                "<li>Money, stores, personnel and the progress of research change at once. A Lua error in the same call undoes everything the call did, hiring too. It does not undo tags and what was written to a soldier, for example <code>setWoundRecovery</code>.</li>"
+                "<li><code>missionEnd(geoscape_game, success)</code> comes after every battle, a quick one too: the game has already decided whether it is a victory. You may set campaign tags, an insight and settings and open a screen: it appears on the globe when the reports are closed. Money, stores and personnel not yet: put the prize into a tag and give it in <code>newHour</code>. The battle is gone: collect what you need to know about it in <code>battleEnd</code>, into a variable.</li>"
+                "<li><code>geoscape:setInsight(type, percent)</code>, an insight: the topic started after this costs percent less, and its term is shorter. The research screens mark it \"(Insight)\". It does not change the price of a topic already under way: <code>addResearch</code> speeds that up. It stays in the save until the topic is researched; a topic the player cancels does not spend it. <code>base:getAvailableResearch()</code> tells what there is to choose from.</li>"
+                "<li>Money, stores, personnel, the progress of research and an insight change at once. A Lua error in the same call undoes everything the call did, hiring too. It does not undo tags and what was written to a soldier, for example <code>setWoundRecovery</code>.</li>"
                 "<li><code>addResearch(type, n)</code>: a day of one scientist is 1. A day more for the whole team: <code>n = scientists</code>, a quarter of the topic: <code>n = cost // 4</code>. What is added does not close the topic by itself: the last day is left to the scientists, and the topic ends at the next midnight as usual, with its window and article. Without scientists it waits. A topic cannot be started or cancelled from Lua.</li>"
                 "<li><code>addFunds</code> goes to the month's income or expenditure, like ordinary money. In <code>newMonth</code> the report of the past month is already counted: the money goes to the new month. A debt below the threshold gives the council's usual warning, then the usual defeat.</li>"
                 "<li><code>hireSoldier(type[, done])</code> is free: the mod takes the price itself if it wants one. The soldier is created after the handler and travels to the base as a usual transfer. <code>done(soldier)</code> gets the new soldier, <code>done(nil, reason)</code> a refusal: no quarters or the monthly limit. Objects of the handler are dead in <code>done</code>, take the base again with <code>game.getBases()</code>.</li>"
                 "<li>The game treats stores over the limit as usual: a sell window that does not close until the excess is sold. Do not give the player more than the stores hold. On Piratez <code>getStores().used</code> can be negative: some items have a negative size.</li>"
                 "<li>The mod removed: money, items of ordinary rules, personnel and the research work done stay, nothing is undone; tags are lost at a new save. The mark <code>luaTouched</code> goes into the save, it stays after the mod is removed and shows in an error report.</li>"
                 "<li>Ceilings: <code>addFunds</code> up to ±1,000,000,000 a call, items and personnel up to 1,000,000,000 a call, hiring 16 a call and 64 a day. Over a ceiling: the mod's error, the game lives.</li></ul>"
-                "<p><code>spawn</code>: creating and removing items and units in a battle and changing sides, five methods: <code>battle:spawnItem</code>, <code>battle:removeItem</code>, <code>battle:spawnUnit</code>, <code>unit:giveItem</code>, <code>unit:setFaction</code>.</p>"
+                "<p><code>spawn</code>: creating and removing items and units in a battle, changing sides and ending the turn, six methods: <code>battle:spawnItem</code>, <code>battle:removeItem</code>, <code>battle:spawnUnit</code>, <code>battle:endTurn</code>, <code>unit:giveItem</code>, <code>unit:setFaction</code>.</p>"
                 "<ul><li><b>This is money out of thin air and a different battle.</b> An item left on the field goes to the base after a victory and gets sold. A new enemy prolongs the battle: it does not end while the enemy lives. Your mod writes the player's balance.</li>"
                 "<li>A call does nothing on the spot: the request joins a queue and runs when the game has finished its step. Items all at once, units one a tick, about ten a second, the order of requests stays. Before a save the whole queue runs.</li>"
                 "<li>The result comes to an optional function <code>done</code>: <code>done(item)</code>, <code>done(unit)</code>, <code>done(true)</code> for a removal, <code>done(nil, reason)</code> for a refusal. A refusal is not the mod's error. Objects of the handler are dead in <code>done</code>, take the battle again with <code>game.getBattle()</code>. A Lua error in <code>done</code> removes what it got.</li>"
@@ -1464,6 +1551,7 @@ TEXT = {
                 "<li><code>unit:giveItem(type[, done])</code> works like auto-equip: no slot, too heavy or it has one already, then a refusal. Some soldiers will not take the item, check <code>done</code>.</li>"
                 "<li><code>unit:setFaction(faction[, turns[, done]])</code>: the unit plays for another side for <code>turns</code> turns of it, from 1 to 999, 1 by default, and goes back to its own at the start of the player's turn. If that side plays now, this turn is the first one and the unit gets full time units at once. An enemy on the player's side is controlled like your own, a soldier on the enemy's side acts by itself. <code>getOriginalFaction</code> does not change. A call with the original side gives the unit back at once, another call sets the term anew. A dead or a stunned unit: <code>done(nil, reason)</code>.</li>"
                 "<li>The end of a battle counts a change of sides as mind control. While your soldier is on another side, it is a living enemy and there is no victory. No soldiers left under the player's control: a defeat. The last enemy on the player's side becomes a prisoner if the option of psionic capture is on. An ordinary mind control wins: the mod's term is gone. The next stage of a mission gives everyone back.</li>"
+                "<li><code>battle:endTurn()</code>: the same as the end turn button, when the game has finished the shots, explosions, panic and the requests of the queue. Several requests in a turn: one end of the turn. The game decides the outcome: this is where it counts the deaths written from Lua. A mod that calls it at the start of every turn of the player makes the battle play itself.</li>"
                 "<li><code>battleStart</code> cannot write or open a screen, but it can queue a request: it runs on the first tick after the equipping. Read-only handlers and <code>battleEnd</code> queue nothing. The end of a battle drops the queue, the log names how many were dropped.</li>"
                 "<li>The randomness of creating comes from the battle's seed: with the same seed the same units on the same tiles. The save gets the mark <code>luaTouched</code>.</li>"
                 "<li>The mod removed: created items and units disappear from the battle when the save loads, and so do the things of such a unit, the log names each. Ordinary items given to a unit of the mod go with it, and the battle goes on. The term of a change of sides is kept in the save, and the unit goes back in time without the mod too.</li>"
@@ -1483,7 +1571,7 @@ TEXT = {
                 "<li>Ceilings: 64 changes a call, 512 a battle turn. Over a ceiling: the mod's error, the game lives.</li></ul>",
         "h_const": "Constants",
         "h_tags": "Tags: memory between saves",
-        "tags": "Lua variables are reset when a save is loaded, in a new battle and by Ctrl+F5. Tags are the only long memory. A tag is declared in the mod's ruleset, for example in the file <code>Ruleset/my_mod.rul</code>:"
+        "tags": "Lua variables are reset when a save is loaded, in a new battle and by Ctrl+F5. Tags are the campaign's only long memory; the settings of the mod itself, common to all saves, are <code>game.setSetting</code>. A tag is declared in the mod's ruleset, for example in the file <code>Ruleset/my_mod.rul</code>:"
                 "<pre>extended:\n  tags:\n    BattleUnit:\n      MY_REGEN: int\n    BattleItem:\n      MY_CHARGE: int</pre>"
                 "The sections go by object: BattleUnit, BattleItem, BattleGame, GeoscapeGame, GeoscapeSoldier, Country, Ufo, Craft, RuleArmor, RuleItem, RuleSoldier, RuleSoldierBonus, RuleUfo, RuleCraft, RuleCountry, RuleResearch. A tag name is one for the whole game: the same name in a second section is dropped by the engine with an error in its log. "
                 "In the code the name has no prefix: <code>unit:getTag(\"MY_REGEN\")</code>. Reading or writing an unknown tag is an error: a typo shows at once. A tag of the same name in two mods is shared by them. "

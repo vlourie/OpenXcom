@@ -35,6 +35,7 @@ class ResearchProject
 	int _assigned;
 	int _spent;
 	int _cost;
+	int _insight = 0;
 public:
 	ResearchProject(RuleResearch * p, int c = 0);
 	/// Game logic. Called every new day to compute time spent.
@@ -53,6 +54,10 @@ public:
 	int getCost() const;
 	/// set time cost of this ResearchProject
 	void setCost(int f);
+	/// The insight the project was started with (SavedGame::getInsight): its cost is already that many percent lower.
+	int getInsight() const { return _insight; }
+	/// A new project of an insight: takes the percent off the cost.
+	void useInsight(int percent);
 	/// get the ResearchProject Mod
 	const RuleResearch * getRules() const;
 	/// load the ResearchProject from YAML

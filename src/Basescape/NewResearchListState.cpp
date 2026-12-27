@@ -382,7 +382,15 @@ void NewResearchListState::fillProjectList(bool markAllAsSeen)
 		//  - for now, handling "requires" via zero-cost helpers (e.g. STR_LEADER_PLUS)... is enough
 		if (rule->getRequirements().empty())
 		{
-			_lstResearch->addRow(1, tr(rule->getName()).c_str());
+			std::string name = tr(rule->getName());
+			const bool insight = _game->getSavedGame()->getInsight(rule->getName()) > 0;
+			if (insight)
+			{
+				name = tr("STR_HD_RESEARCH_INSIGHT").arg(name);
+			}
+			// the mark is at the end of the name: a long one goes on in a second line, the others stay as they were
+			_lstResearch->setWordWrap(insight);
+			_lstResearch->addRow(1, name.c_str());
 			if (markAllAsSeen)
 			{
 				// mark all (filtered) research items as normal

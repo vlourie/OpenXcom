@@ -703,6 +703,20 @@ void SavedGame::load(const std::string &filename, Mod *mod, Language *lang)
 	loadUfopediaRuleStatus(reader["ufopediaRuleStatus"]);
 	reader.tryRead("manufactureRuleStatus", _manufactureRuleStatus);
 	reader.tryRead("researchRuleStatus", _researchRuleStatus);
+	try
+	{
+		reader.tryRead("insights", _insights);
+	}
+	catch (const YAML::Exception &e)
+	{
+		// a mod's prize: a broken one is no reason to lose the save
+		Log(LOG_WARNING) << "insights in " << filename << ": " << e.what();
+		_insights.clear();
+	}
+	for (auto it = _insights.begin(); it != _insights.end();)
+	{
+		it = it->second < 1 || it->second > 90 || !mod->getResearch(it->first) ? _insights.erase(it) : std::next(it);
+	}
 	reader.tryRead("monthlyPurchaseLimitLog", _monthlyPurchaseLimitLog);
 	reader.tryRead("hiddenPurchaseItems", _hiddenPurchaseItemsMap);
 	reader.tryRead("customRuleCraftDeployments", _customRuleCraftDeployments);
@@ -967,6 +981,8 @@ void SavedGame::save(const std::string &filename, Mod *mod, bool portable) const
 	writer.write("ufopediaRuleStatus", _ufopediaRuleStatus);
 	writer.write("manufactureRuleStatus", _manufactureRuleStatus);
 	writer.write("researchRuleStatus", _researchRuleStatus);
+	if (!_insights.empty())
+		writer.write("insights", _insights);
 	writer.write("monthlyPurchaseLimitLog", _monthlyPurchaseLimitLog);
 	writer.write("hiddenPurchaseItems", _hiddenPurchaseItemsMap);
 	writer.write("customRuleCraftDeployments", _customRuleCraftDeployments);
@@ -1691,6 +1707,9 @@ void SavedGame::addFinishedResearch(const RuleResearch * research, const Mod * m
 		return;
 	}
 
+	// used up; a project cancelled on the way keeps it
+	_insights.erase(research->getName());
+
 	// Not really a queue in C++ terminology (we don't need or want pop_front())
 	std::vector<const RuleResearch *> queue;
 	queue.push_back(research);
@@ -2240,6 +2259,24 @@ int SavedGame::getResearchRuleStatus(const std::string &researchRule) const
 		return it->second;
 	}
 	return RuleResearch::RESEARCH_STATUS_NEW; // no status = new
+}
+
+int SavedGame::getInsight(const std::string &research) const
+{
+	const auto it = _insights.find(research);
+	return it == _insights.end() ? 0 : it->second;
+}
+
+void SavedGame::setInsight(const std::string &research, int percent)
+{
+	if (percent > 0)
+	{
+		_insights[research] = percent;
+	}
+	else
+	{
+		_insights.erase(research);
+	}
 }
 
 /**

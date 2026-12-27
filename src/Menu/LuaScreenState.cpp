@@ -519,6 +519,10 @@ void LuaScreenState::close()
 			host->callScreen(this, _onClose, "onClose", true, -1, LuaHost::NO_VALUE, nullptr);
 		}
 	}
+	if (auto *host = LuaHost::active())
+	{
+		host->flushSettings();
+	}
 	_shown = false;
 	_all.erase(std::remove(_all.begin(), _all.end(), this), _all.end());
 	_game->popState();
