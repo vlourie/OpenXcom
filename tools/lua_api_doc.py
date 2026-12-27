@@ -536,6 +536,9 @@ METHODS = {
         "addEngineers": ("n", "добавить инженеров. Разрешение economy", "add engineers. Permission economy"),
         "removeEngineers": ("n", "убрать незанятых инженеров; больше: ошибка. Разрешение economy", "remove engineers without work; more: an error. Permission economy"),
         "hireSoldier": ("type[, done]", "нанять солдата после обработчика, бесплатно: done(soldier) или done(nil, причина). Разрешение economy", "hire a soldier after the handler, free: done(soldier) or done(nil, reason). Permission economy"),
+        "getSoldiers": ("", "солдаты базы; тех, кто ещё едет на базу, в списке нет", "the base's soldiers; those still on the way to the base are not on the list"),
+        "getResearch": ("", "идущие исследования, у каждого таблица: type, тип темы, scientists, сколько учёных работает, spent, сколько сделано, cost, сколько нужно. spent и cost в днях работы одного учёного", "the research under way, a table for each: type, the topic's type, scientists, how many work on it, spent, how much is done, cost, how much it takes. spent and cost are in days of work of one scientist"),
+        "addResearch": ("type, n", "прибавить идущему исследованию n дней работы одного учёного; возвращает, сколько прибавлено: последний день остаётся учёным. База не ведёт такую тему: ошибка. Разрешение economy", "add n days of work of one scientist to a research under way; returns how much was added: the last day is left to the scientists. The base has no such research under way: an error. Permission economy"),
     },
     "statsForNerds": {
         "addIntRow": ("name, value", "строка с числом", "a row with a number"),
@@ -1066,6 +1069,58 @@ RECIPES = [
              "  end\n"
              "  geoscape_game:setTag(\"MY_TITHE_DAYS\", days)\n"
              "end)\n"},
+    {"id": "bounty", "ru": "Награда за босса: ускорить исследование или лечение", "en": "A bounty for a boss: speed up a research or healing",
+     "ru_text": "Убит босс: случайное идущее исследование получает лишний день работы всей группы. Исследований нет: случайная раненая на базах выздоравливает на 5 дней раньше. В первый же игровой час на глобусе окно скажет, кому повезло. Нужны <code>luaApi: 2</code> и <code>luaCaps: [screens, economy]</code>. Босс, взятый в плен, убитым не считается. В миссии из нескольких этапов босс, оставленный живым на прошлом этапе, засчитается убитым. Чтобы сразу дать четверть темы, поставьте <code>lucky.topic.cost // 4</code> вместо <code>lucky.topic.scientists</code>. Снимете мод: сделанная работа и срок лечения останутся.",
+     "en_text": "A boss is killed: a random research under way gets one more day of work of its whole team. No research: a random wounded soldier of the bases recovers 5 days sooner. In the first game hour on the globe a window tells who was lucky. It takes <code>luaApi: 2</code> and <code>luaCaps: [screens, economy]</code>. A boss taken alive does not count as killed. In a mission of several stages a boss left alive on the previous stage counts as killed. To give a quarter of the topic at once, put <code>lucky.topic.cost // 4</code> instead of <code>lucky.topic.scientists</code>. Remove the mod: the work done and the healing term stay.",
+     "api": 2, "caps": "screens, economy",
+     "rul": "extended:\n  tags:\n    BattleGame:\n      MY_BOSS_SEEN: int\n    GeoscapeGame:\n      MY_BOSS_KILLED: int\nextraStrings:\n  - type: en-US\n    strings:\n      STR_MY_BOUNTY: \"The boss is dead\"\n      STR_MY_INSIGHT: \"A day of research gained:\"\n      STR_MY_NURSE: \"Recovers 5 days sooner:\"\n      STR_MY_OK: \"OK\"\n",
+     "code": "local BOSS = \"STR_DOOM_HELL_BARON_TERRORIST\"\n"
+             "local killed, what, who = false, \"\", \"\"\n\n"
+             "game.on(\"createUnit\", function(unit, battle, turn)\n"
+             "  if unit:getType() == BOSS then battle:setTag(\"MY_BOSS_SEEN\", 1) end\n"
+             "end)\n"
+             "game.on(\"battleEnd\", function(battle, aborted)\n"
+             "  if battle:getTag(\"MY_BOSS_SEEN\") == 0 then return end\n"
+             "  for _, unit in ipairs(battle:getUnits()) do\n"
+             "    if unit:getType() == BOSS and unit:getHealth() > 0 then return end\n"
+             "  end\n"
+             "  killed = true\n"
+             "end)\n"
+             "game.on(\"returnFromMissionUnit\", function(unit, battle)\n"
+             "  if killed then battle:getGeoscapeGame():setTag(\"MY_BOSS_KILLED\", 1) end\n"
+             "end)\n\n"
+             "game.screen(\"bounty\", function(ui)\n"
+             "  ui:window{ x = 32, y = 40, w = 256, h = 110 }\n"
+             "  ui:text{ x = 40, y = 50, w = 240, h = 17, text = \"STR_MY_BOUNTY\", big = true, align = \"center\" }\n"
+             "  ui:text{ x = 40, y = 78, w = 240, h = 10, text = what, align = \"center\" }\n"
+             "  ui:text{ x = 40, y = 92, w = 240, h = 20, text = who, align = \"center\", wrap = true }\n"
+             "  ui:button{ x = 110, y = 124, w = 100, h = 16, text = \"STR_MY_OK\", onClick = function() ui:close() end }\n"
+             "end)\n\n"
+             "game.on(\"newHour\", function(geoscape_game)\n"
+             "  if geoscape_game:getTag(\"MY_BOSS_KILLED\") == 0 then return end\n"
+             "  geoscape_game:setTag(\"MY_BOSS_KILLED\", 0)\n"
+             "  local topics, wounded = {}, {}\n"
+             "  for _, base in ipairs(game.getBases()) do\n"
+             "    for _, topic in ipairs(base:getResearch()) do\n"
+             "      if topic.scientists > 0 then topics[#topics + 1] = { base = base, topic = topic } end\n"
+             "    end\n"
+             "    for _, soldier in ipairs(base:getSoldiers()) do\n"
+             "      if soldier:getWoundRecovery() > 0 then wounded[#wounded + 1] = soldier end\n"
+             "    end\n"
+             "  end\n"
+             "  if #topics > 0 then\n"
+             "    local lucky = topics[geoscape_game:randomRange(1, #topics)]\n"
+             "    lucky.base:addResearch(lucky.topic.type, lucky.topic.scientists)\n"
+             "    what, who = \"STR_MY_INSIGHT\", lucky.topic.type\n"
+             "  elseif #wounded > 0 then\n"
+             "    local soldier = wounded[geoscape_game:randomRange(1, #wounded)]\n"
+             "    soldier:setWoundRecovery(math.max(0, soldier:getWoundRecovery() - 5))\n"
+             "    what, who = \"STR_MY_NURSE\", soldier:getName()\n"
+             "  else\n"
+             "    return\n"
+             "  end\n"
+             "  game.openScreen(\"bounty\")\n"
+             "end)\n"},
     {"id": "reinforce", "ru": "Бой: подкрепление каждый третий ход", "en": "Battle: reinforcements every third turn",
      "ru_text": "На каждом третьем ходу рядом с первым врагом появляется такой же. Нужны <code>luaApi: 2</code> и <code>luaCaps: [spawn]</code>. Клетка рядом может быть занята: тогда придёт отказ, и подкрепления в этот ход нет. Новый юнит начинает с нулём ОВ, поэтому <code>done</code> их выдаёт. Новый враг продлевает бой: для игрока это другой баланс.",
      "en_text": "On every third turn a copy of the first enemy appears next to it. It takes <code>luaApi: 2</code> and <code>luaCaps: [spawn]</code>. The tile next to it may be busy: then a refusal comes and there are no reinforcements this turn. A new unit starts with zero time units, so <code>done</code> gives them. A new enemy prolongs the battle: for the player this is a different balance.",
@@ -1215,7 +1270,7 @@ TEXT = {
             ("Служебное", "теги юнита, предмета, боя, солдата и геоскейпа, журнал"),
         ],
         "cannot": "<b>Из Lua нельзя:</b>"
-                  "<ul><li>наука и производство; базы и деньги только с разрешением <code>economy</code>. Без него геоскейп можно читать, а менять только теги, итог месяца для страны, обнаружение НЛО и цены;</li>"
+                  "<ul><li>производство, начало и отмена исследований; базы, деньги и ускорение идущих исследований только с разрешением <code>economy</code>. Без него геоскейп можно читать, а менять только теги, итог месяца для страны, обнаружение НЛО и цены;</li>"
                   "<li>двигать юнитов и предметы; создавать и снимать их и менять карту только с разрешениями <code>spawn</code> и <code>map</code>;</li>"
                   "<li>спрайты и перекраску: эти обработчики Y-script идут из потоков рисования на каждый кадр, для них есть Y-script;</li>"
                   "<li>выбор действий ИИ, кроме веса цели.</li></ul>"
@@ -1252,15 +1307,16 @@ TEXT = {
                 "<li>Esc закрывает экран всегда. Ошибка в построении закрывает экран и пишется в журнал. Кадровых обработчиков и таймеров нет: только реакция на действие.</li>"
                 "<li>Ручки виджетов живут, пока экран открыт, после закрытия: ошибка Lua.</li>"
                 "<li>Потолки: 64 виджета, 2000 строк списка, 8 столбцов, 256 пунктов, 64 экрана на мод, вложенность и очередь вместе 4, один экран на вызов, 8 экранов за ход боя или день кампании. Сверх потолка: ошибка мода, игра живёт.</li></ul>"
-                "<p><code>economy</code>: деньги, склад, персонал и наём, только вне боя.</p>"
+                "<p><code>economy</code>: деньги, склад, персонал, наём и ускорение исследований, только вне боя.</p>"
                 "<ul><li><b>Переменные Lua обнуляются при каждом новом бою и загрузке.</b> Счётчик дней в переменной забудется после первого боя. Всё, что должно пережить бой, держите в тегах, для кампании раздел <code>GeoscapeGame</code>.</li>"
                 "<li>Читать можно без слова: <code>game.getBases()</code>, <code>geoscape:getFunds()</code>, методы чтения <code>base</code>. Менять можно только со словом и только в <code>newHour</code>, <code>newDay</code>, <code>newMonth</code>, в щелчке на экране и в функции <code>done</code> у <code>hireSoldier</code>. В бою нельзя: конец боя сам считает склад.</li>"
                 "<li>Эти три обработчика могут открыть экран: <code>game.openScreen</code>. <code>battleStart</code> и <code>battleEnd</code> ничего не пишут.</li>"
-                "<li>Деньги, склад и персонал меняются сразу. Ошибка Lua в том же вызове отменяет всё, что вызов успел, и наём тоже.</li>"
+                "<li>Деньги, склад, персонал и ход исследований меняются сразу. Ошибка Lua в том же вызове отменяет всё, что вызов успел, и наём тоже. Теги и записи в солдата, например <code>setWoundRecovery</code>, она не отменяет.</li>"
+                "<li><code>addResearch(type, n)</code>: день одного учёного это 1. Плюс день всей группе: <code>n = scientists</code>, четверть темы: <code>n = cost // 4</code>. Прибавка не закрывает тему сама: последний день остаётся учёным, и тема закончится в ближайшую полночь как обычно, с окном и статьёй. Без учёных она ждёт. Начать или отменить тему из Lua нельзя.</li>"
                 "<li><code>addFunds</code> попадает в приход или расход месяца, как обычные деньги. В <code>newMonth</code> отчёт прошлого месяца уже посчитан: деньги идут в новый месяц. Долг ниже порога даёт обычное предупреждение совета, затем обычный проигрыш.</li>"
                 "<li><code>hireSoldier(type[, done])</code> бесплатный: цену, если нужна, снимает сам мод. Солдат создаётся после обработчика и едет на базу обычной пересылкой. <code>done(soldier)</code> получает нового солдата, <code>done(nil, причина)</code> отказ: нет мест или месячный лимит. Объекты из обработчика в <code>done</code> уже мертвы, базу берите заново через <code>game.getBases()</code>.</li>"
                 "<li>Склад сверх лимита игра обрабатывает как обычно: окно продажи, которое нельзя закрыть, пока лишнее не продано. Не выдавайте игроку больше, чем вмещает склад. На Пиратках <code>getStores().used</code> бывает отрицательным: есть предметы с отрицательным размером.</li>"
-                "<li>Мод снят: деньги, предметы обычных правил и персонал остаются, отмены нет; теги теряются при новом сохранении. В сейв пишется отметка <code>luaTouched</code>, она остаётся и после снятия мода и видна в отчёте об ошибке.</li>"
+                "<li>Мод снят: деньги, предметы обычных правил, персонал и сделанная работа по исследованиям остаются, отмены нет; теги теряются при новом сохранении. В сейв пишется отметка <code>luaTouched</code>, она остаётся и после снятия мода и видна в отчёте об ошибке.</li>"
                 "<li>Потолки: <code>addFunds</code> до ±1 000 000 000 за вызов, предметы и персонал до 1 000 000 000 за вызов, наём 16 за вызов и 64 в сутки. Сверх потолка: ошибка мода, игра живёт.</li></ul>"
                 "<p><code>spawn</code>: создание и снятие предметов и юнитов в бою и смена стороны, пять методов: <code>battle:spawnItem</code>, <code>battle:removeItem</code>, <code>battle:spawnUnit</code>, <code>unit:giveItem</code>, <code>unit:setFaction</code>.</p>"
                 "<ul><li><b>Это деньги из воздуха и другой бой.</b> Предмет, оставшийся на поле, после победы едет на базу и продаётся. Новый враг продлевает бой: бой не кончится, пока он жив. Считайте, что мод пишет баланс игрока.</li>"
@@ -1350,7 +1406,7 @@ TEXT = {
             ("Service", "tags of units, items, the battle, soldiers and the geoscape, the log"),
         ],
         "cannot": "<b>From Lua you cannot:</b>"
-                  "<ul><li>touch research and production; bases and money only with the permission <code>economy</code>. Without it the geoscape can be read, and only tags, a country's month, UFO detection and prices can be changed;</li>"
+                  "<ul><li>touch production, start or cancel research; bases, money and speeding up the research under way only with the permission <code>economy</code>. Without it the geoscape can be read, and only tags, a country's month, UFO detection and prices can be changed;</li>"
                   "<li>move units and items; create and remove them and change the map only with the permissions <code>spawn</code> and <code>map</code>;</li>"
                   "<li>touch sprites and recolouring: those Y-script handlers come from the drawing threads on every frame, the Y-script is there for them;</li>"
                   "<li>choose the AI's actions, except a target's weight.</li></ul>"
@@ -1387,15 +1443,16 @@ TEXT = {
                 "<li>Esc always closes a screen. An error while building closes the screen and goes to the log. There are no frame handlers or timers: only a reaction to an action.</li>"
                 "<li>Widget handles live while the screen is open, after closing: a Lua error.</li>"
                 "<li>Ceilings: 64 widgets, 2000 list rows, 8 columns, 256 options, 64 screens a mod, nesting and the queue together 4, one screen a call, 8 screens a battle turn or a campaign day. Over a ceiling: the mod's error, the game lives.</li></ul>"
-                "<p><code>economy</code>: money, stores, personnel and hiring, only out of a battle.</p>"
+                "<p><code>economy</code>: money, stores, personnel, hiring and speeding up research, only out of a battle.</p>"
                 "<ul><li><b>Lua variables are reset at every new battle and load.</b> A day counter in a variable is forgotten after the first battle. Whatever has to outlive a battle goes into tags, for the campaign the section <code>GeoscapeGame</code>.</li>"
                 "<li>Reading needs no word: <code>game.getBases()</code>, <code>geoscape:getFunds()</code>, the reading methods of <code>base</code>. Changes need the word and work only in <code>newHour</code>, <code>newDay</code>, <code>newMonth</code>, in a click on a screen and in the function <code>done</code> of <code>hireSoldier</code>. Not in a battle: its end counts the stores itself.</li>"
                 "<li>These three handlers may open a screen: <code>game.openScreen</code>. <code>battleStart</code> and <code>battleEnd</code> write nothing.</li>"
-                "<li>Money, stores and personnel change at once. A Lua error in the same call undoes everything the call did, hiring too.</li>"
+                "<li>Money, stores, personnel and the progress of research change at once. A Lua error in the same call undoes everything the call did, hiring too. It does not undo tags and what was written to a soldier, for example <code>setWoundRecovery</code>.</li>"
+                "<li><code>addResearch(type, n)</code>: a day of one scientist is 1. A day more for the whole team: <code>n = scientists</code>, a quarter of the topic: <code>n = cost // 4</code>. What is added does not close the topic by itself: the last day is left to the scientists, and the topic ends at the next midnight as usual, with its window and article. Without scientists it waits. A topic cannot be started or cancelled from Lua.</li>"
                 "<li><code>addFunds</code> goes to the month's income or expenditure, like ordinary money. In <code>newMonth</code> the report of the past month is already counted: the money goes to the new month. A debt below the threshold gives the council's usual warning, then the usual defeat.</li>"
                 "<li><code>hireSoldier(type[, done])</code> is free: the mod takes the price itself if it wants one. The soldier is created after the handler and travels to the base as a usual transfer. <code>done(soldier)</code> gets the new soldier, <code>done(nil, reason)</code> a refusal: no quarters or the monthly limit. Objects of the handler are dead in <code>done</code>, take the base again with <code>game.getBases()</code>.</li>"
                 "<li>The game treats stores over the limit as usual: a sell window that does not close until the excess is sold. Do not give the player more than the stores hold. On Piratez <code>getStores().used</code> can be negative: some items have a negative size.</li>"
-                "<li>The mod removed: money, items of ordinary rules and personnel stay, nothing is undone; tags are lost at a new save. The mark <code>luaTouched</code> goes into the save, it stays after the mod is removed and shows in an error report.</li>"
+                "<li>The mod removed: money, items of ordinary rules, personnel and the research work done stay, nothing is undone; tags are lost at a new save. The mark <code>luaTouched</code> goes into the save, it stays after the mod is removed and shows in an error report.</li>"
                 "<li>Ceilings: <code>addFunds</code> up to ±1,000,000,000 a call, items and personnel up to 1,000,000,000 a call, hiring 16 a call and 64 a day. Over a ceiling: the mod's error, the game lives.</li></ul>"
                 "<p><code>spawn</code>: creating and removing items and units in a battle and changing sides, five methods: <code>battle:spawnItem</code>, <code>battle:removeItem</code>, <code>battle:spawnUnit</code>, <code>unit:giveItem</code>, <code>unit:setFaction</code>.</p>"
                 "<ul><li><b>This is money out of thin air and a different battle.</b> An item left on the field goes to the base after a victory and gets sold. A new enemy prolongs the battle: it does not end while the enemy lives. Your mod writes the player's balance.</li>"

@@ -68,6 +68,7 @@
 #include "../Savegame/Craft.h"
 #include "../Savegame/GameTime.h"
 #include "../Savegame/ItemContainer.h"
+#include "../Savegame/ResearchProject.h"
 #include "../Savegame/SavedBattleGame.h"
 #include "../Savegame/SavedGame.h"
 #include "../Savegame/Soldier.h"
@@ -2818,6 +2819,62 @@ int baseHireSoldier(lua_State *L)
 	return 0;
 }
 
+int baseGetSoldiers(lua_State *L)
+{
+	return pushList(L, TYPE_SOLDIER, *self<Base>(L)->getSoldiers(), [](Soldier*) { return true; });
+}
+
+/// base:getResearch(): what the laboratories of the base work on. spent and cost are days of work of one scientist.
+int baseGetResearch(lua_State *L)
+{
+	auto *sandbox = LuaSandbox::from(L);
+	const auto &projects = self<Base>(L)->getResearch();
+	lua_newtable(L);
+	lua_Integer count = 0;
+	for (const auto *project : projects)
+	{
+		sandbox->charge(L, LIST_TICKS);
+		lua_createtable(L, 0, 4);
+		lua_pushstring(L, project->getRules()->getName().c_str());
+		lua_setfield(L, -2, "type");
+		lua_pushinteger(L, project->getAssigned());
+		lua_setfield(L, -2, "scientists");
+		lua_pushinteger(L, project->getSpent());
+		lua_setfield(L, -2, "spent");
+		lua_pushinteger(L, project->getCost());
+		lua_setfield(L, -2, "cost");
+		lua_rawseti(L, -2, ++count);
+	}
+	return 1;
+}
+
+/// base:addResearch(type, n): returns how much was added. The last day is left to the scientists: a finished project does not
+/// stay on the list, Base::removeResearch would treat one the player cancels as done and keep its prisoner.
+int baseAddResearch(lua_State *L)
+{
+	auto *base = self<Base>(L);
+	checkEconomy(L, "addResearch");
+	const char *type = luaL_checkstring(L, 2);
+	const lua_Integer n = luaL_checkinteger(L, 3);
+	luaL_argcheck(L, n >= 0 && n <= ECONOMY_MAX, 3, "must be from 0 to 1000000000");
+	for (auto *project : base->getResearch())
+	{
+		if (project->getRules()->getName() == type)
+		{
+			const int spent = project->getSpent();
+			const int added = (int)std::clamp<lua_Integer>((lua_Integer)project->getCost() - 1 - spent, 0, n);
+			if (added > 0)
+			{
+				project->setSpent(spent + added);
+				LuaHost::active()->noteEconomy([=]() { project->setSpent(spent); });
+			}
+			lua_pushinteger(L, added);
+			return 1;
+		}
+	}
+	return luaL_error(L, "addResearch: the base does not work on '%s'", type);
+}
+
 const luaL_Reg BASE_METHODS[] = {
 	{ "getName", baseGetName },
 	{ "getStores", baseGetStores },
@@ -2832,6 +2889,9 @@ const luaL_Reg BASE_METHODS[] = {
 	{ "addEngineers", baseAddEngineers },
 	{ "removeEngineers", baseRemoveEngineers },
 	{ "hireSoldier", baseHireSoldier },
+	{ "getSoldiers", baseGetSoldiers },
+	{ "getResearch", baseGetResearch },
+	{ "addResearch", baseAddResearch },
 	{ nullptr, nullptr }
 };
 

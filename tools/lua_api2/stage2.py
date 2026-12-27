@@ -11,7 +11,7 @@ import lua_mod_check
 ROOT = s1.ROOT
 HERE = Path(os.environ["TEMP"]) / "oxce_lua_s2t"
 OLD_EXE = str(ROOT / "dist/_stage/openxcom_hd") + ".e" + "xe"
-ALL = ("s2api", "s2fail", "s2nocap", "s2api1", "s2time", "s2debt", "s2over", "s2battle", "s2auto", "s2heavy")
+ALL = ("s2api", "s2fail", "s2nocap", "s2api1", "s2time", "s2debt", "s2over", "s2battle", "s2auto", "s2heavy", "s2res")
 LIMIT = 420
 started = time.time()
 
@@ -137,6 +137,8 @@ game.screen("nocap", function(ui)
     report("addFunds", function() geo:addFunds(1) end)
     report("addItem", function() b:addItem(ITEM, 1) end)
     report("removeScientists", function() b:removeScientists(1) end)
+    report("addResearch", function() b:addResearch("S2_NOPE", 1) end)
+    report("lists", function() return #b:getSoldiers() + #b:getResearch() end)
     report("hireSoldier", function() b:hireSoldier(SOLDIER) end)
     report("reads", function() return geo:getFunds() + b:getItemCount(ITEM) + b:getFreeScientists() end)
   end }
@@ -227,6 +229,8 @@ game.screen("inbattle", function(ui)
     report("battle addItem", function() b:addItem(ITEM, 1) end)
     report("battle hire", function() b:hireSoldier(SOLDIER) end)
     report("battle reads", function() return b:getItemCount(ITEM) end)
+    report("battle addResearch", function() b:addResearch("S2_NOPE", 1) end)
+    report("battle lists", function() return #b:getSoldiers() + #b:getResearch() end)
   end }
 end, { menu = "inbattle" })
 game.on("battleStart", function(battle)
@@ -282,6 +286,71 @@ game.on("newDay", function(geo)
 end)
 '''
 
+# темы сейва: IDLE без учёных, BUSY с учёными
+RESEARCH = COMMON + r'''
+local IDLE, BUSY = "@IDLE@", "@BUSY@"
+local function find(type)
+  for _, base in ipairs(game.getBases()) do
+    for _, t in ipairs(base:getResearch()) do
+      if t.type == type then return base, t end
+    end
+  end
+end
+local function show(tag)
+  for i, base in ipairs(game.getBases()) do
+    for _, t in ipairs(base:getResearch()) do game.log("S2 " .. tag, i, t.type, t.scientists, t.spent, t.cost) end
+  end
+end
+game.screen("research", function(ui)
+  ui:window{ x = 32, y = 20, w = 256, h = 160 }
+  local b = find(IDLE)
+  report("build addResearch", function() b:addResearch(IDLE, 1) end)
+  ui:button{ x = 50, y = 50, w = 220, h = 18, text = "go", onClick = function()
+    for i, base in ipairs(game.getBases()) do
+      local sum, wounded, list = 0, 0, base:getSoldiers()
+      for _, soldier in ipairs(list) do
+        sum = sum + soldier:getId()
+        if soldier:getWoundRecovery() > 0 then wounded = wounded + 1 end
+      end
+      game.log("S2 soldiers", i, #list, sum, wounded)
+    end
+    show("topic")
+    local b = find(IDLE)
+    report("add five", b.addResearch, b, IDLE, 5)
+    report("add zero", b.addResearch, b, IDLE, 0)
+    report("add minus", b.addResearch, b, IDLE, -1)
+    report("add over", b.addResearch, b, IDLE, 1000000001)
+    report("add text", b.addResearch, b, IDLE, "x")
+    report("add half", b.addResearch, b, IDLE, 1.5)
+    report("add none", b.addResearch, b, IDLE)
+    report("add unknown", b.addResearch, b, "S2_NOPE", 1)
+    report("add rest", b.addResearch, b, IDLE, 1000000000)
+    report("add more", b.addResearch, b, IDLE, 1)
+    show("after")
+  end }
+  ui:button{ x = 50, y = 80, w = 220, h = 18, text = "fail", onClick = function()
+    local b = find(BUSY)
+    b:addResearch(BUSY, 3)
+    b:addResearch(BUSY, 4)
+    show("inside")
+    error("S2 on purpose")
+  end }
+  ui:button{ x = 50, y = 110, w = 220, h = 18, text = "look", onClick = function() show("look") end }
+  ui:button{ x = 50, y = 140, w = 220, h = 18, text = "last", onClick = function()
+    local b = find(BUSY)
+    report("busy all", b.addResearch, b, BUSY, 1000000000)
+    for _, soldier in ipairs(b:getSoldiers()) do
+      if soldier:getWoundRecovery() == 0 then
+        soldier:setWoundRecovery(33)
+        game.log("S2 hurt", soldier:getId(), soldier:getWoundRecovery())
+        break
+      end
+    end
+  end }
+end, { menu = "research" })
+game.on("newDay", function(geo) show("day") game.log("S2 res day", geo:getTime().day) end)
+'''
+
 
 UFO = r"""
 game.on("newHour", function(geo)
@@ -311,6 +380,34 @@ def api1_mod(mods, name, code):
     (own / "lua/main.lua").write_text(code, encoding="utf-8", newline="\n")
 
 
+def bases(text):
+    """Тексты баз сейва по порядку."""
+    part = text[text.index("\nbases:\n") + 8:]
+    part = part[:re.search(r"(?m)^\w", part).start()]
+    return re.split(r"(?m)^  - (?=lon: )", part)[1:]
+
+
+def research(text):
+    """Идущие темы: номер базы, тип, учёных, сделано, нужно."""
+    out = []
+    for i, b in enumerate(bases(text), 1):
+        for m in re.finditer(r"      - project: (\S+)\n        assigned: (\d+)\n        spent: (\d+)\n        cost: (\d+)\n", b):
+            out.append((i, m.group(1), *map(int, m.groups()[1:])))
+    return out
+
+
+def soldiers(text):
+    """По базам: номер, сколько солдат, сумма номеров, сколько раненых."""
+    out = []
+    for i, b in enumerate(bases(text), 1):
+        m = re.search(r"\n    soldiers:\n((?:      .*\n)+)", b)
+        men = re.split(r"(?m)^      - ", m.group(1))[1:] if m else []
+        ids = [int(re.search(r"(?m)^        id: (\d+)", x).group(1)) for x in men]
+        hurt = [x for x in men if re.search(r"(?m)^        recovery: [\d.]*[1-9]", x)]
+        out.append((i, len(men), sum(ids), len(hurt)))
+    return out
+
+
 def prepare():
     s1.HERE = HERE
     s1.ALL = ALL
@@ -326,8 +423,10 @@ def prepare():
     item = re.search(r"\n    items:\n      (\w+): \d+", first).group(1)
     soldier = re.search(r"\n    soldiers:\n      - type: (\w+)", first).group(1)
     print("предмет", item, "солдат", soldier, flush=True)
+    topics = research(text)
+    idle, busy = next(t for t in topics if not t[2]), next(t for t in topics if t[2])
     def code(c):
-        return c.replace("@ITEM@", item).replace("@SOLDIER@", soldier)
+        return c.replace("@ITEM@", item).replace("@SOLDIER@", soldier).replace("@IDLE@", idle[1]).replace("@BUSY@", busy[1])
     eco = "luaCaps: [screens, economy]\n"
     tag = "extended:\n  tags:\n    GeoscapeGame:\n      S2_T: int\n"
     s1.mod(mods, "s2api", code(API), eco)
@@ -340,6 +439,7 @@ def prepare():
     s1.mod(mods, "s2battle", code(BATTLE), eco, tag)
     s1.mod(mods, "s2auto", code(AUTO), eco)
     s1.mod(mods, "s2heavy", code(HEAVY), eco)
+    s1.mod(mods, "s2res", code(RESEARCH), eco)
     geo = HERE / "geo.sav"
     geo.write_text(text, encoding="utf-8", newline="\n")
     def at(name, time_line, warned=None):
@@ -385,7 +485,11 @@ def want(st, word, ok, *parts):
 
 
 def grab(st, target):
-    path = quick(st, target)
+    for _ in range(3):
+        path = quick(st, target)
+        if path:
+            break
+        print("F5 не сохранил, сверху", st.info().group(2), flush=True)  # окно игры съело клавишу
     check(f"сохранение {target.name}", path is not None)
     return target.read_text(encoding="utf-8", errors="replace") if path else ""
 
@@ -502,9 +606,10 @@ def part_caps(ctx):
     with Stand(ctx, "s2n", geo, ("s2nocap",)) as st:
         check("без слова: экран открыт", open_screen(st), st.top())
         st.run(f"{p(150, 59)}; wait 300")
-        for name in ("addFunds", "addItem", "removeScientists", "hireSoldier"):
+        for name in ("addFunds", "addItem", "removeScientists", "hireSoldier", "addResearch"):
             want(st, name, "false", name, "economy")
         want(st, "reads", "true")
+        want(st, "lists", "true")
         st.run(f"{ESC}; {ESC}")
         text = grab(st, HERE / "nocap.asav")
         check("отказ отметки не оставляет", "luaTouched" not in header(text))
@@ -684,6 +789,8 @@ def part_battle(ctx):
         want(st, "battle addItem", "false", "battle")
         want(st, "battle hire", "false", "battle")
         want(st, "battle reads", "true")
+        want(st, "battle addResearch", "false", "battle")
+        want(st, "battle lists", "true")
         st.run(f"{ESC}; {ESC}")
         text = grab(st, HERE / "battle.asav")
         check("№ 10 отказ в бою отметки не оставляет", "luaTouched" not in header(text))
@@ -854,7 +961,72 @@ def part_ufo(ctx):
         bench.call("stop", "--name", name, timeout=60)
 
 
-PARTS = {"api": part_api, "fail": part_fail, "caps": part_caps, "month": part_month, "debt": part_debt, "over": part_over, "battle": part_battle, "campaign": part_campaign, "auto": part_auto, "ufo": part_ufo, "measure": part_measure}
+def part_research(ctx):
+    """getSoldiers, getResearch, addResearch: списки как в сейве, предел, откат, ближайшая полночь."""
+    bench, mods, battle, geo, *_ = ctx
+    text = geo.read_text(encoding="utf-8")
+    topics = research(text)
+    idle, busy = next(t for t in topics if not t[2]), next(t for t in topics if t[2])
+    print("темы сейва:", topics, flush=True)
+    def rows(word):
+        out = []
+        for line in said(st, "S2 " + word):
+            f = line.split()
+            out.append((int(f[0]), f[1], *map(int, f[2:5])))
+        return out
+    with Stand(ctx, "s2q", geo, ("s2res",)) as st:
+        check("исследования: экран открыт", open_screen(st), st.top())
+        want(st, "build addResearch", "false", "only read")
+        st.run(f"{p(150, 89)}; wait 300; {p(150, 119)}; wait 300")
+        inside, look = rows("inside"), rows("look")
+        check("внутри вызова прибавлено 7", (busy[0], busy[1], busy[2], busy[3] + 7, busy[4]) in inside, str(inside))
+        check("ошибка в вызове сняла прибавку", look == topics, str(look))
+        st.run(f"{p(150, 59)}; wait 500")
+        check("getResearch как в сейве", rows("topic") == topics, str(rows("topic")))
+        men = [tuple(map(int, x.split())) for x in said(st, "S2 soldiers")]
+        check("getSoldiers как в сейве", men == soldiers(text), f"{men} {soldiers(text)}")
+        left = idle[4] - 1 - idle[3]
+        for word, ok, tail in (("add five", "true", "5"), ("add zero", "true", "0"), ("add rest", "true", str(left - 5)), ("add more", "true", "0")):
+            got = said(st, "S2 " + word)
+            check(f"{word}: {tail}", got and got[-1].split() == [ok, tail], str(got[-1:]))
+        for word in ("add minus", "add over"):
+            want(st, word, "false", "from 0 to 1000000000")
+        for word in ("add text", "add half", "add none"):
+            want(st, word, "false", "number")
+        want(st, "add unknown", "false", "S2_NOPE")
+        after = rows("after")
+        check("последний день остаётся", (idle[0], idle[1], 0, idle[4] - 1, idle[4]) in after, str(after))
+        st.run(f"{p(150, 149)}; wait 300")
+        got = said(st, "S2 busy all")
+        check("тема с учёными: до последнего дня", got and got[-1].split() == ["true", str(busy[4] - 1 - busy[3])], str(got[-1:]))
+        hurt = said(st, "S2 hurt")
+        check("срок лечения записан", hurt and hurt[-1].split()[1] == "33", str(hurt))
+        st.run(f"{ESC}; {ESC}")
+        saved = grab(st, HERE / "research.asav")
+        now = research(saved)
+        check("сейв: темы не закончены, отметка есть", all(t[3] < t[4] for t in now) and len(now) == len(topics) and "s2res" in header(saved), str(now))
+        check("сейв: срок лечения", hurt and re.search(r"(?m)^        id: " + hurt[-1].split()[0] + r"\n(?:        .*\n)*?        recovery: 33\b", saved) is not None)
+        seen, t0 = [], time.time()
+        st.run("key 53; wait 200")
+        while time.time() - t0 < 60 and not (said(st, "S2 res day") and "ResearchCompleteState" in seen):
+            top = st.top()
+            if top not in ("GeoscapeState", "", *seen[-1:]):
+                seen.append(top)
+            if said(st, "S2 res day") and top == "GeoscapeState":
+                break
+            if top not in ("GeoscapeState", ""):
+                st.run(ESC, 30)
+            st.run("key 53", 30)
+            time.sleep(0.3)
+        day = rows("day")
+        print("окна:", seen, flush=True)
+        check("полночь: тема с учёными закрылась окном", "ResearchCompleteState" in seen and all(t[1] != busy[1] for t in day), f"{seen} {day}")
+        check("полночь: тема без учёных ждёт", (idle[0], idle[1], 0, idle[4] - 1, idle[4]) in day, str(day))
+        check("исследования: ошибка только нарочная", st.errors().count("on purpose") == st.errors().count("[ERROR]") or "S2 on purpose" in st.errors(), st.errors()[:300])
+        print("журнал:", st.errors()[:400], flush=True)
+
+
+PARTS = {"api": part_api, "fail": part_fail, "caps": part_caps, "month": part_month, "debt": part_debt, "over": part_over, "battle": part_battle, "campaign": part_campaign, "auto": part_auto, "ufo": part_ufo, "research": part_research, "measure": part_measure}
 
 if __name__ == "__main__":
     ctx = prepare()
