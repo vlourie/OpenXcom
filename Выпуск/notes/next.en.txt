@@ -1,2 +1,3 @@
 ﻿- HD settings, the "Battle" tab: a new row, "Bullet speed" - x1, x2, x4 or x8. Bullets, beams and rockets fly that many times faster, no separate mod is needed. The path of the shot, the hit and the damage stay the same, grenades fly as before. x1 by default (ticket XP-000667).
 - HD battle, "Classic shots": the Marsec drones (sentry and hunter) and the assault drone now fire the classic laser beam too, with no tracer (ticket XP-000666).
+- Ufopaedia, the article "Insidious Queen": the picture is painted anew. The hand holds the glass properly, the face and the pose are no longer crooked (ticket XP-000665).
