@@ -1,0 +1,6 @@
+﻿The game is updated to OXCE 8.7.2. The enemy and civilians walk around anyone their side has already spotted this turn, civilians no longer freeze next to aliens, and the path cost is counted right. Before, this worked only with BetterAI and its "Fixes of the OXCE AI's errors" on; now it always does. Old saves work.
+Melee against big units (2x2) and on uneven ground: the blow lands where the unit really stands, and on the side it comes from.
+The autosave at the start of a turn waits until everything on the field is over - for example, until a unit that died of wounds has fallen.
+Ufopaedia, armor page: the resistance sections are set apart by one blank line, without extra gaps.
+Ufopaedia, tip #010: the picture is drawn in the original's manner, the hands and gloves are fixed - the fingers no longer look twisted (ticket XP-000657).
+Ufopaedia, "Govt Pilot": the pilot is redrawn as a whole - the goggles sit straight, the helmet is not cut off, the boots can be seen (ticket XP-000658).

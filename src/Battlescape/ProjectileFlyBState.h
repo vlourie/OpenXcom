@@ -42,6 +42,8 @@ private:
 	int _range;
 	/// Tries to create a projectile sprite.
 	bool createNewProjectile();
+	/// HD render: starts the muzzle flash of this shot at a voxel (pictures only).
+	void hdMuzzle(Position origin);
 	bool _initialized, _targetFloor;
 
 public:
@@ -66,6 +68,8 @@ public:
 	void setOriginVoxel(const Position& pos);
 	/// Set the boolean flag to angle a blaster bomb towards the floor.
 	void targetFloor();
+	/// The voxel a segment of a guided launch is aimed at before the drift (the planner's route check reads it too).
+	static Position launchTargetVoxel(Position target, bool floor);
 	void projectileHitUnit(Position pos);
 
 };

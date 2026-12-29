@@ -1,0 +1,19 @@
+﻿New optional mod Kill Log: a battle feed in the top right corner of the map, as in online shooters. It shows the last five events: who killed whom and with what weapon, who was knocked out (a gold Zz), who died of wounds, fire, an explosion, smoke, acid or a collapse. The feed also shows what happened out of your sight. The mod is off by default, switch it on in the Mods menu. Author: tapahob, thank you!
+Ufopaedia, tips #001, #020, #024 and #114 and 13 more articles: the HD pictures now follow the original's manner - the girls have drawn faces again, as in the original, not photographic ones (tickets XP-000633, 635, 636, 639).
+Ufopaedia 18+: tip #107 has a picture in the original's manner, without the metal "rivets"; the 18+ HD picture of tip #069 with an extra person is removed - with 18+ on, the normal HD picture is shown (tickets XP-000637, 638).
+Ufopaedia, Academy medic: a face with blond hair again instead of a red blotch, as in the original (ticket XP-000642).
+"Mysterious island" beach: the surf no longer pulses or breaks into tiles - the shoreline is as in the original and only the water moves in the animation; the sand is flat, without a bump on every tile (ticket XP-000640).
+Ufopaedia: 18 more articles where the girls are naked in the original - in the normal HD the clothing stays, while faces and hair are now drawn as in the original.
+Ufopaedia, "Reticulan Peon" and "VIP: Wargirl": drawn pictures in the original's manner instead of photographic ones (tickets XP-000645, 650).
+Beaches: the strip of sand along the grass is flat too, without bumps - the same sand as on the rest of the beach.
+Lamia in the inventory: the cloak is drawn anew, and there are no more blurry shreds around the cloak, helmets and bracers (ticket XP-000648).
+Forest: fallen logs and snags are redrawn - crisp bark and a clean edge instead of a blur; the beige ring in the grass around the stump is gone (ticket XP-000649).
+"Black Widow" award: no more holes and flat blotches on the skirt, shirt and collar (ticket XP-000651).
+Wooden house walls: the planks run level along the whole row, without "ribs" where tiles meet; the top, the skirting and the windows are straight lines (ticket XP-000652).
+Polar map: the ice block and the crack are drawn in one piece, with no seams between tiles and at the original size (ticket XP-000653).
+Ufopaedia 18+, the hypno panel: the failed 18+ HD picture is removed - with 18+ on, the normal HD picture is shown (ticket XP-000646).
+Awards "Shellshocked", "Former Spy", "Thorny", "Amazon" and "Soft Target": holes and flat blotches in the dark areas are closed (ticket XP-000651).
+"Femme Fatale" award: the failed HD picture is removed, the original is shown (ticket XP-000651).
+Pilot voices on the globe: Hand, Veteran and Slave Soldier now have voices of their own. Before, they shared voices with other soldier types.
+After a battle the globe, the base and the windows are sharp again. When the battle's HD scale is smaller than the display's, they used to stay blurry until the game was restarted, also after loading a save straight from the battle (ticket XP-000656).
+Option "Maximize info screens": the battle map no longer shrinks into a corner of the screen after the inventory, the medikit or the soldier's stats (found while working on ticket XP-000656).
