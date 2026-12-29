@@ -36,7 +36,10 @@ LINES = {
     "Battlescape/UnitFallBState.cpp": re.compile(r"setStateInterval\(HdGentle::(xcom|alien)Speed\(\)\);"),
     # быстрый полёт: шагов за тик больше, сами шаги те же (docs/research/burst-fire-pacing.md)
     "Battlescape/Projectile.cpp": re.compile(r"_speed = HdGentle::fireSpeed\(\);"
-                                             r"|if \(const int ticks = AiProbe::hdPace\(\) \? HdGentle::flightTicks\(\) : 0\)"),
+                                             r"|if \(const int ticks = AiProbe::hdPace\(\) \? HdGentle::flightTicks\(\) : 0\)"
+                                             # XP-000667: скорость пули - тоже только больше шагов за тик
+                                             r"|if \(const int pace = AiProbe::hdPace\(\) && _action\.type != BA_THROW \? HdGentle::bulletPace\(\) : 1; pace > 1\)"
+                                             r"|const int most = .*HdGentle::BULLET_MIN_TICKS;"),
     "Battlescape/ProjectileFlyBState.cpp": re.compile(r"const bool byOptions = .*HdGentle::traceProjectiles\(\)"),
     "Battlescape/UnitDieBState.cpp": re.compile(r"if \(!HdGentle::killCam\(\) \|\|"),
     # попадание без паузы: вспышка доигрывает сама, порядок расчёта прежний

@@ -534,6 +534,8 @@ en-US:
   STR_HD_KILLCAM_DESC: "When the last enemy falls to a shot or a blow, the camera zooms in on it, the fall smoothly slows down, the body lies still for a moment and the camera zooms back out - about four seconds in all. Picture and pace only: damage, turns and random rolls stay the same. A key or a click skips it. Needs 32-bit output."
   STR_HD_QUICK_FLIGHT: "Quick bullet flight"
   STR_HD_QUICK_FLIGHT_DESC: "A long shot gets there in about a third of a second, a short one flies as before. The bullet's path, hit and damage stay the same: it only runs the same path faster. Off in gentle mode."
+  STR_HD_BULLET_PACE: "Bullet speed"
+  STR_HD_BULLET_PACE_DESC: "How many times faster bullets, beams and rockets fly: x8 = almost at once. The path, the hit and the damage stay the same. Grenades as before. x1 in gentle mode."
   STR_HD_LOOSE_HITS: "Bursts without pauses on hits"
   STR_HD_LOOSE_HITS_DESC: "A hit's flash plays on by itself and the next bullet of the burst leaves without waiting for it. Damage and casualties are worked out in the same order as before; a target that dies falls before the next shot. Melee and psi stay as before. Off in gentle mode."
   STR_HD_BLOOD_STEPS_LIFE: "Footprints last (turns)"

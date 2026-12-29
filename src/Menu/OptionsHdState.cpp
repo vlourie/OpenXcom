@@ -77,7 +77,7 @@ static const HdTabDef HD_LAYOUT[] = {
 		{ "STR_HD_G_04", { "@m_weather", "@m_tracks" } },
 		{ "STR_HD_G_05", { "@m_edge", "oxceHdMapBorder" } } } },
 	{ "STR_HD_T_BATTLE", {
-		{ "STR_HD_G_06", { "oxceHdFx", "oxceHdHitFlash", "oxceHdClassicShots", "oxceHdQuickFlight", "oxceHdLooseHits", "oxceHdShotCut",
+		{ "STR_HD_G_06", { "oxceHdFx", "oxceHdHitFlash", "oxceHdClassicShots", "oxceHdQuickFlight", "oxceHdBulletPace", "oxceHdLooseHits", "oxceHdShotCut",
 			"oxceHdKillCam", "oxceHdBlastFall", "@m_blood" } },
 		{ "STR_HD_G_07", { "@m_enemyturn", "oxceHdEnemyNumber", "oxceHdWalkerTurn", "oxceHdAnimHidden" } },
 		{ "STR_HD_G_08", { "oxceCollapse", "oxceHdCollapseShake", "oxceHdTrunkArmor" } },
@@ -899,6 +899,11 @@ std::string OptionsHdState::valueText(const OptionInfo &info) const
 	{
 		return std::to_string(Map::hdEnviPercent(*info.asInt())) + "%";
 	}
+	// the bullet's pace as how many times faster (the gentle mode holds it at x1)
+	if (info.asInt() == &Options::oxceHdBulletPace)
+	{
+		return "x" + std::to_string(HdGentle::bulletPace());
+	}
 	if (info.asInt() == &Options::oxceHdEnemyNumber)
 	{
 		return tr("STR_HD_ENEMY_NUMBER_" + std::to_string(Options::oxceHdEnemyNumber));
@@ -1232,6 +1237,11 @@ void OptionsHdState::changeSetting(size_t sel, Uint8 button)
 		{
 			min = 0;                                  // 0 = the stock speed, higher = slower
 			max = Map::HD_ENVI_PACES - 1;
+		}
+		else if (i == &Options::oxceHdBulletPace)
+		{
+			min = 0;                                  // 0 as the game has it, then x2, x4, x8
+			max = HdGentle::BULLET_PACES - 1;
 		}
 		else if (i == &Options::oxceHdEnemyNumber)
 		{

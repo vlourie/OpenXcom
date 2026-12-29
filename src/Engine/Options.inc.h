@@ -387,6 +387,8 @@ OPT bool oxceHdKillCam;
 // Battlescape: a long shot flies no longer than HdGentle::QUICK_FLIGHT_TICKS, and a bullet hit plays on by itself
 // instead of holding up the next shot of the burst (docs/research/burst-fire-pacing.md); picture and pace only
 OPT bool oxceHdQuickFlight, oxceHdLooseHits;
+// Battlescape: how many times faster a shot flies (HdGentle::bulletPace): 0 as the game has it, 1 x2, 2 x4, 3 x8; pace only
+OPT int oxceHdBulletPace;
 // Battlescape: an unseen enemy's turn shows the map as the player last saw it (the camera stays put) instead of the
 // hidden movement screen; nothing the player cannot see is drawn (Map::draw). Picture only
 OPT bool oxceHdHiddenMap;

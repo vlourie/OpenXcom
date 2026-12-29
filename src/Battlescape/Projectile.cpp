@@ -515,6 +515,12 @@ bool Projectile::move()
 		{
 			_distanceMax += TileEngine::trajectoryStepSize(_trajectory, i);
 		}
+		// the bullet's pace (XP-000667): a shot, not a throw, takes that many times more steps a frame, the steps stay the same
+		if (const int pace = AiProbe::hdPace() && _action.type != BA_THROW ? HdGentle::bulletPace() : 1; pace > 1)
+		{
+			const int most = ((int)_trajectory.size() + HdGentle::BULLET_MIN_TICKS - 1) / HdGentle::BULLET_MIN_TICKS;
+			_speed = std::max(_speed, std::min(_speed * pace, most));
+		}
 		// quick flight: a long shot takes more steps a frame, the steps (and the vapor rolls on them) stay the same
 		if (const int ticks = AiProbe::hdPace() ? HdGentle::flightTicks() : 0)
 		{

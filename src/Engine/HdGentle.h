@@ -17,6 +17,7 @@
  * You should have received a copy of the GNU General Public License
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
+#include <algorithm>
 #include "Options.h"
 
 namespace OpenXcom
@@ -49,6 +50,10 @@ namespace HdGentle
 	/// Game steps a shot flies at the most with quick flight on (Options::oxceHdQuickFlight): 18 steps of 1000/60 ms,
 	/// some 0.3 s. A long shot takes more trajectory steps a frame; the steps themselves stay the same (Projectile::move).
 	constexpr int QUICK_FLIGHT_TICKS = 18;
+	/// Steps of the bullet's pace (Options::oxceHdBulletPace, XP-000667): x1, x2, x4, x8 of the speed the game gives a shot.
+	constexpr int BULLET_PACES = 4;
+	/// The pace never makes a flight shorter than this many game steps: the shot is still seen, a laser beam above all.
+	constexpr int BULLET_MIN_TICKS = 3;
 
 	inline bool on() { return Options::oxceGentle; }
 
@@ -61,6 +66,8 @@ namespace HdGentle
 	inline bool killCam() { return !on() && Options::oxceHdKillCam; }
 	/// Game steps a shot may fly at the most, 0 for no cap: off while the mode is on, it keeps its own slow fire.
 	inline int flightTicks() { return !on() && Options::oxceHdQuickFlight ? QUICK_FLIGHT_TICKS : 0; }
+	/// How many times faster a shot flies: 1 while the mode is on.
+	inline int bulletPace() { return on() ? 1 : 1 << std::max(0, std::min(BULLET_PACES - 1, Options::oxceHdBulletPace)); }
 	/// A bullet hit plays on by itself and lets the burst go on (Map::loosenExplosions): off while the mode is on.
 	inline bool looseHits() { return !on() && Options::oxceHdLooseHits; }
 
@@ -70,7 +77,7 @@ namespace HdGentle
 		return on() && (option == &Options::battleXcomSpeed || option == &Options::battleAlienSpeed
 			|| option == &Options::battleFireSpeed || option == &Options::QOL::dontTraceProjectiles
 			|| option == &Options::battleSmoothCamera || option == &Options::oxceHdKillCam
-			|| option == &Options::oxceHdQuickFlight || option == &Options::oxceHdLooseHits);
+			|| option == &Options::oxceHdQuickFlight || option == &Options::oxceHdBulletPace || option == &Options::oxceHdLooseHits);
 	}
 
 	/// The variable behind a row of an option list (asBool throws on an option of another type).
@@ -97,7 +104,7 @@ namespace HdGentle
 			return TRACE_PROJECTILES;
 		if (option == &Options::battleSmoothCamera)
 			return 1;
-		return 0;                                     // oxceHdKillCam, oxceHdQuickFlight, oxceHdLooseHits
+		return 0;                                     // oxceHdKillCam, oxceHdQuickFlight, oxceHdBulletPace, oxceHdLooseHits
 	}
 }
 

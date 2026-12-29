@@ -25,6 +25,8 @@ SIZES = ("small", "medium", "large")
 PROMOTE = {
     "STR_ES_PISTOL": "laser", "STR_ES_RIFLE": "laser", "STR_ES_SNIPER": "laser", "STR_ES_HEAVY": "laser",
     "STR_SR_PISTOL": "laser", "STR_SR_RIFLE": "laser", "STR_SR_SHOTGUN": "laser",
+    # Тикет XP-000666: пушка дрона-стража Марсек (в имени нет LASER, урон 4, строка 6 - как у лазерной винтовки).
+    "AUX_HDRONE_WEAPON": "laser",
     "STR_KRUGER": "plasma", "STR_IGUN": "plasma", "STR_HAXXOR": "plasma", "STR_HORNET": "plasma",
 }
 # Тикет XP-000570 (Vitali 14.11, вариант B): семья Hell (урон 5 - плазма, лист трассера 1/2/3) стреляет как классическая
@@ -35,6 +37,8 @@ EXTRA = {
     "STR_HELL_RIFLE": ("plasma", "medium"), "STR_HELL_SHOTGUN": ("plasma", "medium"),
     "STR_HELLFIST": ("plasma", "medium"), "STR_HELLGUN": ("plasma", "medium"),
     "STR_HELL_CHAINGUN": ("plasma", "large"),
+    # Тикет XP-000666: дрон-разведчик Марсек и штурмовой дрон (одна пушка, урон 4, строка 5); в таблице 544 её нет.
+    "AUX_ADRONE_WEAPON": ("laser", "small"),
 }
 
 
